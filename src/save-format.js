@@ -1,0 +1,151 @@
+import { Block, getBlock } from './blocks.js';
+import { CHUNK_SIZE, HEIGHT, terrainDefaults } from './settings.js';
+import { chunkKey } from './world.js';
+
+export const SAVE_VERSION = 1;
+export const TERRAIN_VERSION = 1;
+export const MAX_POSITION = 2 ** 30;
+export const MAX_EDITS = 1_000_000;
+const CHUNK_LIMIT = Math.ceil(MAX_POSITION / CHUNK_SIZE) + 1;
+
+/** @typedef {import('./world.js').Vec3} Vec3 */
+/** @typedef {{id:string, name:string, seed:number, createdAt:string, lastPlayedAt:string|null}} WorldInfo */
+/** @typedef {{feet:Vec3, yaw:number, pitch:number, index:number, slots:number[]}} PlayerState */
+/** @typedef {[number, number, number]} SavedEdit */
+/** @typedef {{formatVersion:1, terrainVersion:1, info:WorldInfo, terrain:typeof terrainDefaults,
+ * time:number, dayMinutes:number, player:PlayerState|null, edits:[string, SavedEdit[]][]}} Snapshot */
+/** @typedef {{info:WorldInfo, recovered:boolean} | {id:string, error:string}} WorldListing */
+
+export class InvalidSave extends Error {}
+export class IncompatibleSave extends Error {}
+
+/** @param {unknown} value @returns {Record<string, unknown>} */
+export function record(value) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new InvalidSave('Expected an object.');
+  return /** @type {Record<string, unknown>} */ (value);
+}
+
+/** @param {unknown} value @param {number} min @param {number} max @returns {value is number} */
+export function between(value, min, max) {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+}
+
+/** @param {unknown} value */
+export function validateId(value) {
+  if (typeof value !== 'string' || !/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/.test(value)) {
+    throw new InvalidSave('Invalid world ID.');
+  }
+  return value;
+}
+
+/** @param {unknown} value */
+export function validateName(value) {
+  if (typeof value !== 'string' || !value.trim() || value.trim().length > 60 || /[\p{Cc}\p{Cf}]/u.test(value)) {
+    throw new InvalidSave('World names must contain 1–60 printable characters.');
+  }
+  return value.trim();
+}
+
+/** @param {unknown} value */
+export function validateSeed(value) {
+  if (!between(value, -2147483648, 2147483647) || !Number.isInteger(value)) throw new InvalidSave('Seed must be a signed 32-bit integer.');
+  return value;
+}
+
+/** @param {unknown} value @returns {value is string} */
+function date(value) {
+  return typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value) &&
+    Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
+}
+
+/** @param {unknown} material */
+function materialId(material) {
+  return typeof material === 'number' && Boolean(getBlock(material)) && material !== Block.BEDROCK;
+}
+
+/** @param {unknown} value @param {string} id @returns {Snapshot} */
+export function validateSnapshot(value, id) {
+  const save = record(value);
+  if (Number.isInteger(save.formatVersion) && save.formatVersion !== SAVE_VERSION) {
+    throw new IncompatibleSave('This world uses a different save format.');
+  }
+  if (Number.isInteger(save.terrainVersion) && save.terrainVersion !== TERRAIN_VERSION) {
+    throw new IncompatibleSave('This world requires a different terrain generator.');
+  }
+  if (save.formatVersion !== SAVE_VERSION || save.terrainVersion !== TERRAIN_VERSION) throw new InvalidSave('Missing world versions.');
+  const info = record(save.info);
+  const seed = validateSeed(info.seed);
+  if (validateId(info.id) !== id || validateName(info.name) !== info.name || !date(info.createdAt) ||
+      (info.lastPlayedAt !== null && (!date(info.lastPlayedAt) || info.lastPlayedAt < info.createdAt))) {
+    throw new InvalidSave('Invalid world metadata.');
+  }
+  const terrain = record(save.terrain);
+  for (const [key, expected] of Object.entries({ ...terrainDefaults, seed })) {
+    if (terrain[key] !== expected) throw new InvalidSave('Invalid terrain v1 configuration.');
+  }
+  if (!between(save.time, 0, 1) || save.time === 1 || !between(save.dayMinutes, 1, 120)) {
+    throw new InvalidSave('Invalid world clock.');
+  }
+  if (save.player !== null) {
+    const { feet, yaw, pitch, index, slots } = record(save.player);
+    if (!Array.isArray(feet) || feet.length !== 3 || !between(feet[0], -MAX_POSITION, MAX_POSITION) ||
+        !between(feet[1], 0, HEIGHT + 10) || !between(feet[2], -MAX_POSITION, MAX_POSITION) ||
+        !between(yaw, -Math.PI * 2, Math.PI * 2) || !between(pitch, -1.54, 1.54) ||
+        !between(index, 0, 8) || !Number.isInteger(index) || !Array.isArray(slots) || slots.length !== 9 ||
+        !Array.from(slots).every(slot => materialId(slot) && slot !== Block.AIR && slot !== Block.WATER)) {
+      throw new InvalidSave('Invalid player state.');
+    }
+  }
+  if (!Array.isArray(save.edits) || save.edits.length > MAX_EDITS) throw new InvalidSave('Invalid chunk edits.');
+  const chunks = new Set();
+  let total = 0;
+  for (const group of save.edits) {
+    if (!Array.isArray(group) || group.length !== 2 || typeof group[0] !== 'string' || !Array.isArray(group[1])) {
+      throw new InvalidSave('Invalid edit group.');
+    }
+    const [key, cells] = group;
+    const parts = key.split(',');
+    const [x, z] = parts.map(Number);
+    if (parts.length !== 2 || !Number.isInteger(x) || !Number.isInteger(z) ||
+        Math.abs(x) > CHUNK_LIMIT || Math.abs(z) > CHUNK_LIMIT || key !== chunkKey(x, z) ||
+        chunks.has(key) || !cells.length || (total += cells.length) > MAX_EDITS) {
+      throw new InvalidSave('Invalid edited chunk.');
+    }
+    chunks.add(key);
+    const indices = new Set();
+    for (const cell of cells) {
+      if (!Array.isArray(cell) || cell.length !== 3) throw new InvalidSave('Invalid cell edit.');
+      const [index, original, material] = cell;
+      if (!between(index, 1, CHUNK_SIZE ** 2 * HEIGHT - 1) || !Number.isInteger(index) ||
+          index % HEIGHT === 0 || indices.has(index) || !materialId(original) || !materialId(material) ||
+          original === material) throw new InvalidSave('Invalid material edit.');
+      indices.add(index);
+    }
+  }
+  return /** @type {Snapshot} */ (/** @type {unknown} */ (save));
+}
+
+/** @param {WorldInfo} info @returns {Snapshot} */
+export function initialSnapshot(info, dayMinutes = 20) {
+  return {
+    formatVersion: SAVE_VERSION, terrainVersion: TERRAIN_VERSION,
+    info, terrain: { ...terrainDefaults, seed: info.seed },
+    time: 0.35, dayMinutes, player: null, edits: [],
+  };
+}
+
+/** @param {import('./world.js').World} world @returns {Snapshot['edits']} */
+export function collectEdits(world) {
+  return Array.from(world.modifications, ([key, cells]) => [
+    key, Array.from(cells, ([index, { original, material }]) => [index, original, material]),
+  ]);
+}
+
+/** @param {import('./world.js').World} world @param {Snapshot['edits']} edits */
+export function restoreEdits(world, edits) {
+  for (const [key, cells] of edits) {
+    world.modifications.set(key, new Map(cells.map(([index, original, material]) => [index, { original, material }])));
+  }
+}
+
+

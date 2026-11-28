@@ -1,5 +1,7 @@
 import { app, BrowserWindow, Menu, protocol, session } from 'electron';
 import { readFile } from 'node:fs/promises';
+import { installIpc } from './ipc.js';
+import { WorldStore } from './storage.js';
 import { extname, resolve, sep } from 'node:path';
 
 const origin = 'wildstrata://game';
@@ -67,6 +69,25 @@ async function openWindow() {
       if (!input.isAutoRepeat) window.setFullScreen(!window.isFullScreen());
     }
   });
+  const store = new WorldStore(app.getPath('userData'));
+  // Surface storage setup errors through the normal renderer error flow.
+  await store.prepare().catch(error => console.error('Storage setup failed', error));
+  let authorized = false;
+  let draining = false;
+  const ipc = installIpc(window, store, entry, () => { authorized = true; window.close(); });
+  window.on('close', event => {
+    if (draining) return;
+    event.preventDefault();
+    if (!authorized && ipc.requestClose()) return;
+    authorized = true;
+    void ipc.drain().then(() => {
+      if (window.isDestroyed()) return;
+      draining = true;
+      window.close();
+    });
+  });
+  window.on('enter-full-screen', () => window.webContents.send('window:fullscreen-changed', true));
+  window.on('leave-full-screen', () => window.webContents.send('window:fullscreen-changed', false));
   await window.loadURL(entry);
 }
 
@@ -84,5 +105,4 @@ else {
     app.quit();
   });
 }
-
 
