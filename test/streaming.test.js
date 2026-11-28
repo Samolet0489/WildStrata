@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { Block, blocks } from '../src/blocks.js';
 import { Terrain, cellIndex } from '../src/terrain.js';

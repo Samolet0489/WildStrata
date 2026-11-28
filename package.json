@@ -1,19 +1,32 @@
 {
-  "name": "cairn-field",
+  "name": "wildstrata",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node scripts/serve.mjs",
-    "build": "node scripts/build.mjs",
-    "preview": "node scripts/serve.mjs --dist",
-    "typecheck": "tsc --noEmit",
-    "test": "node --test"
+    "dev": "vite",
+    "preview": "vite preview",
+    "build": "vite build",
+    "build:desktop": "pnpm build && tsc -p tsconfig.desktop.json",
+    "dev:desktop": "pnpm build:desktop && electron .",
+    "dist:win": "pnpm build:desktop && electron-builder --win --x64 --publish never",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.desktop.json --noEmit",
+    "test": "vitest run"
   },
   "devDependencies": {
-    "typescript": "5.9.3"
+    "@types/node": "^24.19.4",
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0",
+    "typescript": "5.9.3",
+    "vite": "8.4.0",
+    "vitest": "5.1.2"
   },
   "engines": {
-    "node": ">=22"
-  }
+    "node": ">=22.12.0"
+  },
+  "productName": "WildStrata",
+  "description": "An independent procedural 3D voxel sandbox for exploration and creative building.",
+  "repository": "https://github.com/Samolet0489/WildStrata.git",
+  "main": "dist-electron/electron/main.js",
+  "packageManager": "pnpm@11.25.0"
 }

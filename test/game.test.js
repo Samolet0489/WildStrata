@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { HEIGHT, REACH, World, affectedChunks, pickBlock } from '../src/world.js';
 import { Block, blocks, getBlock } from '../src/blocks.js';
@@ -230,4 +230,3 @@ test('hotbar selects nine slots, wraps both ways, and picks a material without a
   assert.equal(hotbar.selected, Block.DIRT);
   assert.equal(hotbar.slots.length, 9);
 });
-

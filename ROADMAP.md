@@ -1,4 +1,4 @@
-# Cairn Field roadmap
+# WildStrata roadmap
 
 ## Iteration 1 · Playable voxel sandbox
 
@@ -73,6 +73,11 @@ The streaming run peaked at 99 retained chunks, 180 buffer handles, and 13.8 MB 
 
 Run the manual browser checks in the README. Confirm native pointer lock, F3 metrics, screenshots across all four biomes, waterfront blending and seam visibility, and collect frame timing and memory during steady exploration. Chunk-sorted transparent faces can show blending artifacts. The world uses in-memory edits for the life of the tab.
 
-## Iteration 4 · Local world saves
+## Iteration 4 · WildStrata desktop release
 
-Planned. Define a versioned save format keyed to the terrain generation version and seed. Save sparse block edits and player state on the current device.
+Target version 0.1.0. The existing WebGL engine and terrain format are the release baseline.
+
+- 4A — Run the existing game in a sandboxed Electron window and produce Windows x64 artifacts.
+- 4B — Persist versioned world snapshots and settings in application data with backup and recovery.
+- 4C — Add world management, pause and settings screens, and WildStrata branding.
+- 4D — Add day/night and sound, measure runtime behavior, and verify and document the release.

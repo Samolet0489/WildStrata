@@ -1,0 +1,23 @@
+appId: com.wildstrata.game
+productName: WildStrata
+directories:
+  output: release
+files:
+  - dist/**
+  - dist-electron/**
+  - assets/branding/icon.png
+  - package.json
+win:
+  icon: assets/branding/icon.ico
+  signExecutable: false
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+nsis:
+  artifactName: WildStrata-Setup-${version}.${ext}
+  oneClick: false
+portable:
+  artifactName: WildStrata-Portable-${version}.${ext}
+publish: null
