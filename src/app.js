@@ -261,7 +261,9 @@ export function runApp(startSession) {
         show('saving');
         await session.save(true);
       }
-      await pendingSettings;
+      // The settings form already reports its write errors. A failed settings write
+      // must not prevent a later quit after the world itself was saved successfully.
+      await pendingSettings.catch(() => {});
       show('shutdown');
       await platform.finishClose(true);
     } catch (error) {

@@ -121,6 +121,59 @@ test('player jumps, lands, and stops at a wall', () => {
   assert.ok(Math.abs(player.feet[0] - 11.71) < 0.001);
 });
 
+test('a low ceiling and inside corner stop a sprinting jump without clipping', () => {
+  const world = loadedWorld();
+  const player = new Player(world);
+  const x = 12;
+  const z = 12;
+  world.set(x, TEST_Y - 1, z, Block.STONE);
+  world.set(x, TEST_Y + 2, z, Block.STONE);
+  for (let y = TEST_Y; y <= TEST_Y + 2; y++) {
+    world.set(x + 1, y, z, Block.STONE);
+    world.set(x, y, z + 1, Block.STONE);
+  }
+  player.feet = [x + 0.5, TEST_Y, z + 0.5];
+  player.yaw = Math.PI;
+  const keys = new Set(['KeyW', 'KeyA', 'ShiftLeft']);
+  player.step(world, keys, step, false);
+  assert.ok(player.grounded);
+  let peak = 0;
+  for (let tick = 0; tick < 120; tick++) {
+    player.step(world, keys, step, tick === 0);
+    peak = Math.max(peak, player.feet[1]);
+  }
+  assert.ok(peak > TEST_Y && peak < TEST_Y + 0.221);
+  assert.ok(Math.abs(player.feet[0] - (x + 0.71)) < 0.001);
+  assert.ok(Math.abs(player.feet[2] - (z + 0.71)) < 0.001);
+  assert.ok(player.grounded);
+});
+
+test('an invalid pose respawns and an obstructed saved pose recovers only on loaded terrain', () => {
+  const world = new World(undefined, { renderDistance: 0 });
+  const player = new Player(world);
+  const spawn = [...player.feet];
+  player.feet[1] = -2;
+  player.velocityY = -21;
+  player.grounded = true;
+  assert.equal(player.respawnOutOfBounds(), true);
+  assert.deepEqual(player.feet, spawn);
+  assert.equal(player.velocityY, 0);
+  assert.equal(player.grounded, false);
+  assert.equal(player.respawnOutOfBounds(), false);
+
+  world.stream(0, 4);
+  world.set(0, TEST_Y, 4, Block.GLASS);
+  world.set(0, TEST_Y + 1, 4, Block.GLASS);
+  player.feet = [0.1, TEST_Y, 4.5];
+  assert.equal(player.recoverPosition(world), false);
+  assert.deepEqual(player.feet, [0.1, TEST_Y, 4.5]);
+  world.stream(-1, 4);
+  assert.equal(player.recoverPosition(world), true);
+  assert.deepEqual(player.feet, [0.1, TEST_Y + 2, 4.5]);
+  assert.equal(player.recoverPosition(world), false);
+  assert.equal(world.get(0, TEST_Y, 4), Block.GLASS);
+});
+
 test('camera turns right and down, and sprint is faster without diagonal acceleration', () => {
   const world = loadedWorld();
   for (let x = 10; x < 25; x++) {

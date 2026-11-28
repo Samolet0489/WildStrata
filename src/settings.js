@@ -1,5 +1,6 @@
 export const CHUNK_SIZE = 16;
 export const HEIGHT = 128;
+export const MAX_POSITION = 2 ** 30;
 
 /** @type {Readonly<{seed: number, seaLevel: number, continentScale: number,
  * biomeScale: number, reliefScale: number, detailScale: number}>} */

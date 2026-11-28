@@ -1,10 +1,13 @@
 import { HEIGHT } from './world.js';
 import { Block, blocks } from './blocks.js';
+import { MAX_POSITION } from './settings.js';
 
 /** @typedef {import('./world.js').Vec3} Vec3 */
 /** @typedef {import('./world.js').World} World */
 
 export const EYE = 1.55;
+export const FIXED_STEP = 1 / 120;
+export const MAX_FRAME_TIME = 0.1;
 const BODY_HEIGHT = 1.78;
 const RADIUS = 0.29;
 const EPSILON = 0.00001;
@@ -61,7 +64,33 @@ export class Player {
 
   /** @param {World} world */
   constructor(world) {
-    this.feet = world.terrain.spawn();
+    this.spawn = world.terrain.spawn();
+    this.feet = [...this.spawn];
+  }
+
+  respawnOutOfBounds() {
+    const [x, y, z] = this.feet;
+    if (Math.abs(x) <= MAX_POSITION && y >= 0 && y <= HEIGHT + 10 && Math.abs(z) <= MAX_POSITION) return false;
+    this.feet = [...this.spawn];
+    this.velocityY = 0;
+    this.grounded = false;
+    return true;
+  }
+
+  /** @param {World} world */
+  recoverPosition(world) {
+    // Wait until the full body footprint is available before checking the restored pose.
+    const [x, y, z] = this.feet;
+    if (!world.isLoaded(x - RADIUS, z - RADIUS) || !world.isLoaded(x + RADIUS, z - RADIUS) ||
+        !world.isLoaded(x - RADIUS, z + RADIUS) || !world.isLoaded(x + RADIUS, z + RADIUS) ||
+        !collides(world, this.feet)) return false;
+    for (let height = Math.floor(y) + 1; height <= HEIGHT; height++) {
+      this.feet[1] = height;
+      if (!collides(world, this.feet)) break;
+    }
+    this.velocityY = 0;
+    this.grounded = false;
+    return true;
   }
 
   /** @param {number} dx @param {number} dy */

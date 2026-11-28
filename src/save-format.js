@@ -1,10 +1,9 @@
 import { Block, getBlock } from './blocks.js';
-import { CHUNK_SIZE, HEIGHT, terrainDefaults } from './settings.js';
+import { CHUNK_SIZE, HEIGHT, MAX_POSITION, terrainDefaults } from './settings.js';
 import { chunkKey } from './world.js';
 
 export const SAVE_VERSION = 1;
 export const TERRAIN_VERSION = 1;
-export const MAX_POSITION = 2 ** 30;
 export const MAX_EDITS = 1_000_000;
 const CHUNK_LIMIT = Math.ceil(MAX_POSITION / CHUNK_SIZE) + 1;
 

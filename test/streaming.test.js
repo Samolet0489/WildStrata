@@ -176,7 +176,7 @@ test('renderer budgets uploads and releases GPU handles for evicted chunks', () 
 });
 
 test('spawn is dry, clear and supported for several seeds', () => {
-  for (const seed of [6138, 16, 45, -166, 0, 1]) {
+  for (const seed of [6138, 16, 45, -166, 0, 1, -2147483648, 2147483647]) {
     const world = new World(new Terrain({ seed }));
     const player = new Player(world);
     assert.deepEqual(player.feet, new Terrain({ seed }).spawn());

@@ -131,3 +131,18 @@ The packaged route reached 99 loaded chunks with empty generation and mesh queue
 ### Next iteration proposal
 
 After the 0.1.0 manual release review, prioritize a signed Windows build and long-session profiling on multiple GPUs. Preserve terrain v1 compatibility and add in-game backup management before changing world generation.
+
+## Iteration 5 · Stability, survival and crafting
+
+### Milestone 5A · Comprehensive bug testing and stabilization
+
+Started from the completed Iteration 4 release commit on `feature/survival-foundation`. The stabilization changes address graphics context recovery, shutdown after a settings write error, low-frame-rate movement, and obstructed player positions in v1 saves. The [regression report](BUG_REPORT.md) records reproduction steps, validation results, and outstanding checks.
+
+| Area | Result |
+| --- | --- |
+| Regression coverage | 38 automated tests passed, including signed 32-bit seed endpoints, ceiling and corner collision, and player position recovery. Strict type checking and production and desktop builds passed. |
+| Desktop and preview | Both unpacked packages passed standalone startup, offline emulation, and the save-and-restart scenario. The rebuilt package passed native window checks, forced graphics recovery, and shutdown after a settings error. Edge passed the production controls smoke test and at 15 FPS walked within 0.07 blocks of the 60 FPS result over two seconds. |
+| Terrain and data compatibility | V1 terrain, block IDs, sparse edit records, and atomic save recovery remain compatible. |
+| Performance | The radius 4 CPU test peaked at 98 chunks with 5.93 ms p95 chunk work, and the rebuilt Edge preview sampled 60 FPS on the test machine. The radius 8 CPU run retained at most 313 chunks. See the report for workload and hardware limits. |
+
+Milestone 5A is the scope of this iteration checkpoint. Survival and crafting are planned for subsequent milestones.

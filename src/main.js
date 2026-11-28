@@ -1,4 +1,4 @@
-import { Player, editBlock } from './player.js';
+import { FIXED_STEP, MAX_FRAME_TIME, Player, editBlock } from './player.js';
 import { Renderer } from './renderer.js';
 import { Block, blocks } from './blocks.js';
 import { Hotbar } from './hotbar.js';
@@ -22,7 +22,6 @@ const movement = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight',
   'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
 ]);
-const fixedStep = 1 / 120;
 
 /** @param {Snapshot} snapshot @param {Preferences} settings @param {Callbacks} callbacks */
 function startSession(snapshot, settings, callbacks) {
@@ -37,7 +36,7 @@ function startSession(snapshot, settings, callbacks) {
   const sky = element('sky');
   const world = new World(new Terrain(snapshot.terrain), { renderDistance: settings.radius });
   const player = new Player(world);
-  const renderer = new Renderer(canvas);
+  let renderer = new Renderer(canvas);
   const hotbar = new Hotbar();
   restoreEdits(world, snapshot.edits);
   if (snapshot.player) {
@@ -47,9 +46,11 @@ function startSession(snapshot, settings, callbacks) {
     hotbar.slots = [...snapshot.player.slots];
     hotbar.select(snapshot.player.index);
   }
-  const spawnX = chunkCoord(player.feet[0]);
-  const spawnZ = chunkCoord(player.feet[2]);
-  const spawnArea = [-1, 0, 1].flatMap(dz => [-1, 0, 1].map(dx => chunkKey(spawnX + dx, spawnZ + dz)));
+  function nearbyMeshesReady() {
+    const x = chunkCoord(player.feet[0]);
+    const z = chunkCoord(player.feet[2]);
+    return [-1, 0, 1].every(dz => [-1, 0, 1].every(dx => renderer.chunks.has(chunkKey(x + dx, z + dz))));
+  }
 
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
@@ -171,6 +172,7 @@ function startSession(snapshot, settings, callbacks) {
   /** @param {number} dx @param {number} dy */
   function look(dx, dy) {
     player.look(dx * settings.sensitivity, dy * settings.sensitivity * (settings.invertY ? -1 : 1));
+    saver.mark();
   }
 
   /** @param {number} material */
@@ -186,6 +188,7 @@ function startSession(snapshot, settings, callbacks) {
     const hit = pickBlock(world, player.eye, player.direction);
     if (!hit) return;
     hotbar.pick(hit.material);
+    saver.mark();
     showSelection();
   }
 
@@ -215,6 +218,7 @@ function startSession(snapshot, settings, callbacks) {
     } else if (/^(Digit|Numpad)[1-9]$/.test(event.code)) {
       event.preventDefault();
       hotbar.select(Number(event.code.at(-1)) - 1);
+      saver.mark();
       showSelection();
     } else if ((event.code === 'KeyQ' || event.code === 'KeyE') && !event.repeat) {
       event.preventDefault();
@@ -243,6 +247,7 @@ function startSession(snapshot, settings, callbacks) {
     event.preventDefault();
     if (event.deltaY) {
       hotbar.cycle(event.deltaY);
+      saver.mark();
       showSelection();
     }
   }, { ...options, passive: false });
@@ -275,11 +280,28 @@ function startSession(snapshot, settings, callbacks) {
     if (mode !== 'paused') event.preventDefault();
   }, options);
   canvas.addEventListener('lostpointercapture', () => { pointer = null; }, options);
-  canvas.addEventListener('webglcontextlost', () => {
+  canvas.addEventListener('webglcontextlost', event => {
+    event.preventDefault();
     lostContext = true;
+    spawnReady = false;
+    cancelAnimationFrame(animation);
+    renderer.dispose();
     pause();
     callbacks.pause();
-    callbacks.message('The graphics context was lost. Save and restart WildStrata to continue.');
+    callbacks.message('Graphics were interrupted. WildStrata is waiting for recovery.');
+  }, options);
+  canvas.addEventListener('webglcontextrestored', () => {
+    try {
+      renderer = new Renderer(canvas);
+    } catch {
+      callbacks.message('Graphics could not be restored. Save and restart WildStrata to continue.');
+      return;
+    }
+    for (const key of world.chunks.keys()) world.dirtyMeshes.add(key);
+    lostContext = false;
+    lastTime = nextDraw = performance.now();
+    callbacks.message('');
+    animation = requestAnimationFrame(frame);
   }, options);
   window.addEventListener('resize', () => { redraw = true; }, options);
 
@@ -317,17 +339,21 @@ function startSession(snapshot, settings, callbacks) {
       world.stream(player.feet[0], player.feet[2]);
       renderer.sync(world);
     }
-    if (!spawnReady && spawnArea.every(key => renderer.chunks.has(key))) {
+    if (!spawnReady && nearbyMeshesReady()) {
+      if (player.recoverPosition(world)) {
+        saver.mark();
+        callbacks.message('Moved the player clear of solid terrain.');
+      }
       spawnReady = true;
       callbacks.ready();
     }
-    if (playing) {
+    if (playing && spawnReady) {
       frames++;
       slowest = Math.max(slowest, frameMs);
       worldTime = advanceClock(worldTime, Math.min(frameMs, 250) / 1000, snapshot.dayMinutes);
       saver.mark();
-      accumulator += Math.min(frameMs / 1000, 0.05);
-      while (accumulator >= fixedStep) {
+      accumulator += Math.min(frameMs / 1000, MAX_FRAME_TIME);
+      while (accumulator >= FIXED_STEP) {
         const lookX = Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft'));
         const lookY = Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp'));
         if (lookX || lookY) look(lookX * 6, lookY * 6);
@@ -335,7 +361,13 @@ function startSession(snapshot, settings, callbacks) {
         const [oldX, , oldZ] = player.feet;
         const wasGrounded = player.grounded;
         if (jump && wasGrounded) audio.play('jump');
-        player.step(world, keys, fixedStep, jump, sprint);
+        player.step(world, keys, FIXED_STEP, jump, sprint);
+        if (player.respawnOutOfBounds()) {
+          pause();
+          spawnReady = false;
+          callbacks.message('Returned to the world spawn.');
+          return;
+        }
         if (player.grounded) {
           if (!wasGrounded) audio.play('land');
           stepDistance += Math.hypot(player.feet[0] - oldX, player.feet[2] - oldZ);
@@ -345,7 +377,7 @@ function startSession(snapshot, settings, callbacks) {
           }
         }
         jump = false;
-        accumulator -= fixedStep;
+        accumulator -= FIXED_STEP;
       }
     }
     if (!savesPending && saver.dirty && autosaveDue(time, lastAttempt, settings.autosave)) void save().catch(() => {});

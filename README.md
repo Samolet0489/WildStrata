@@ -32,6 +32,8 @@ Choose **Create World**, enter a name, and leave the seed blank for a random wor
 
 If a host declines pointer capture, drag the view or use the arrow keys. Resuming after a focus change requires a click. Bedrock protects the foundation, and water remains where it generates unless displaced by a placed block. Copper and leaves can be sampled into the hotbar.
 
+If graphics are interrupted, play pauses while WildStrata waits for the graphics context to return. You can resume once nearby meshes have been rebuilt, or save from the pause menu. If a saved position intersects solid terrain, WildStrata moves the player up to the first clear position and preserves the blocks.
+
 ## Saves and settings
 
 Electron resolves the data directory with `app.getPath('userData')`, typically `%APPDATA%\WildStrata` on Windows. The installer and portable executable use the same default location.
@@ -86,7 +88,7 @@ pnpm exec electron-builder --win msi portable --x64 --publish never --config ele
 
 ## Verification
 
-See the [roadmap](ROADMAP.md) for acceptance results, timings, and verification limits. To repeat the gameplay check, use seed 6138. The beach is west of the spawn, the near ridge is east, forest is north near X −4, Z −64, and desert is north near X 0, Z −124.
+See the [roadmap](ROADMAP.md) for acceptance results and the [Milestone 5A regression report](BUG_REPORT.md) for reproduction steps, performance measurements, and verification limits. To repeat the gameplay check, use seed 6138. The beach is west of the spawn, the near ridge is east, forest is north near X −4, Z −64, and desert is north near X 0, Z −124.
 
 1. Enter a new world and use F3 to watch the initial generation and mesh queues drain. Walk, sprint, jump, and exit water with Space. Try both mouse edits and the Q/E/R bindings.
 2. Place and remove blocks around a chunk seam. Travel beyond the unload radius, return, and verify the edits. Save, close, and reload to check the terrain, time, player position and hotbar.
