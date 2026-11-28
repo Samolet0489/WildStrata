@@ -5,181 +5,181 @@ import { Hotbar } from './hotbar.js';
 import { TILE_SIZE, texturePixels } from './textures.js';
 import { World, chunkCoord, chunkKey, pickBlock } from './world.js';
 import { Terrain } from './terrain.js';
-import { streamingDefaults, terrainDefaults } from './settings.js';
+import { collectEdits, restoreEdits } from './save-format.js';
+import { SaveQueue, autosaveDue } from './save-queue.js';
+import { platform } from './platform.js';
+import { runApp, element } from './app.js';
+import { advanceClock, atmosphere, skyGradient } from './atmosphere.js';
+import { audio } from './audio.js';
 
-/** @param {string} id */
-function element(id) {
-  const node = document.getElementById(id);
-  if (!node) throw new Error(`Missing game UI element: ${id}`);
-  return node;
-}
+/** @typedef {import('./save-format.js').Snapshot} Snapshot */
+/** @typedef {import('./preferences.js').Preferences} Preferences */
+/** @typedef {{
+ * ready:()=>void, play:()=>void, pause:()=>void, message:(text:string)=>void,
+ * debug:(visible:boolean)=>void, }} Callbacks */
 
-const canvas = element('field');
-const enter = element('enter');
-const game = document.querySelector('.game');
-if (!(canvas instanceof HTMLCanvasElement) || !(enter instanceof HTMLButtonElement) || !game) {
-  throw new Error('Invalid game UI.');
-}
-const status = element('status');
-const title = element('title');
-const description = element('description');
-const coordinates = element('coordinates');
-const fps = element('fps');
-const debug = element('debug');
-const selection = element('selected');
-const slots = element('slots');
-const query = new URLSearchParams(location.search);
-const seedText = query.get('seed');
-const requestedSeed = Number(seedText);
-const seed = seedText && /^-?\d+$/.test(seedText) && (requestedSeed | 0) === requestedSeed
-  ? requestedSeed : terrainDefaults.seed;
-const radius = Number(query.get('radius'));
-const renderDistance = Number.isInteger(radius) && radius >= 2 && radius <= 8 ? radius : streamingDefaults.renderDistance;
-element('seed').textContent = String(seed);
+const movement = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight',
+  'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
+]);
+const fixedStep = 1 / 120;
 
-const hotbar = new Hotbar();
-let nameTimeout = 0;
-/** @type {{button: HTMLButtonElement, context: CanvasRenderingContext2D|null, id: number}[]} */
-const buttons = hotbar.slots.map((_, index) => {
-  const button = document.createElement('button');
-  button.className = 'slot';
-  button.type = 'button';
-  const number = document.createElement('span');
-  number.textContent = String(index + 1);
-  number.setAttribute('aria-hidden', 'true');
-  const icon = document.createElement('canvas');
-  icon.width = TILE_SIZE;
-  icon.height = TILE_SIZE;
-  icon.setAttribute('aria-hidden', 'true');
-  button.append(number, icon);
-  button.addEventListener('click', () => {
-    hotbar.select(index);
-    showSelection();
-  });
-  slots.append(button);
-  return { button, context: icon.getContext('2d'), id: Block.AIR };
-});
-
-function showSelection() {
-  selection.textContent = blocks[hotbar.selected].name;
-  clearTimeout(nameTimeout);
-  nameTimeout = window.setTimeout(() => { selection.textContent = ''; }, 1400);
-  buttons.forEach((slot, index) => {
-    const id = hotbar.slots[index];
-    slot.button.setAttribute('aria-pressed', String(index === hotbar.index));
-    if (id === slot.id) return;
-    const { name, textures } = blocks[id];
-    slot.id = id;
-    slot.button.title = name;
-    slot.button.setAttribute('aria-label', name);
-    slot.context?.putImageData(new ImageData(texturePixels(textures.side), TILE_SIZE), 0, 0);
-  });
-}
-showSelection();
-
-try {
-  start(canvas, enter, game);
-} catch (error) {
-  console.error(error);
-  enter.disabled = true;
-  status.textContent = 'The field could not start. Enable WebGL in a desktop browser and reload.';
-}
-
-/** @param {HTMLCanvasElement} canvas @param {HTMLButtonElement} enter @param {Element} game */
-function start(canvas, enter, game) {
-  const world = new World(new Terrain({ seed }), { renderDistance });
+/** @param {Snapshot} snapshot @param {Preferences} settings @param {Callbacks} callbacks */
+function startSession(snapshot, settings, callbacks) {
+  const canvas = element('field', HTMLCanvasElement);
+  const game = element('game');
+  const slots = element('slots');
+  const debug = element('debug');
+  const selection = element('selected');
+  const coordinates = element('coordinates');
+  const fps = element('fps');
+  const dragHint = element('drag-hint');
+  const sky = element('sky');
+  const world = new World(new Terrain(snapshot.terrain), { renderDistance: settings.radius });
   const player = new Player(world);
   const renderer = new Renderer(canvas);
+  const hotbar = new Hotbar();
+  restoreEdits(world, snapshot.edits);
+  if (snapshot.player) {
+    player.feet = [...snapshot.player.feet];
+    player.yaw = snapshot.player.yaw;
+    player.pitch = snapshot.player.pitch;
+    hotbar.slots = [...snapshot.player.slots];
+    hotbar.select(snapshot.player.index);
+  }
   const spawnX = chunkCoord(player.feet[0]);
   const spawnZ = chunkCoord(player.feet[2]);
   const spawnArea = [-1, 0, 1].flatMap(dz => [-1, 0, 1].map(dx => chunkKey(spawnX + dx, spawnZ + dz)));
-  enter.disabled = true;
-  status.textContent = 'Preparing nearby terrain…';
-  const dragHint = element('drag-hint');
+
+  const listeners = new AbortController();
+  const options = { signal: listeners.signal };
   const keys = new Set();
-  const movement = new Set([
-    'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight',
-    'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
-  ]);
-  const step = 1 / 120;
+  let worldTime = snapshot.time;
+  let lastSkyUpdate = -Infinity;
+  let priorWater = false;
+  let stepDistance = 0;
+  let selectionTimer = 0;
+  let animation = 0;
   let accumulator = 0;
-  let lastTime = performance.now();
-  let sampleStart = lastTime;
   let frames = 0;
   let slowest = 0;
+  let lastTime = performance.now();
+  let sampleStart = lastTime;
+  let nextDraw = lastTime;
+  let lastAttempt = lastTime;
+  let saveStatus = snapshot.info.lastPlayedAt ? 'Loaded' : 'New world';
+  let savesPending = 0;
   let spawnReady = false;
-  /** @type {'menu' | 'locked' | 'drag'} */
-  let mode = 'menu';
-  let awaitingLock = false;
-  let useDrag = false;
-  let jump = false;
   let lostContext = false;
-  /** @type {{ id: number, x: number, y: number, dragged: boolean } | null} */
+  let awaitingLock = false;
+  let fallback = false;
+  let sprinting = false;
+  let jump = false;
+  let redraw = true;
+  /** @type {'paused' | 'locked' | 'drag'} */
+  let mode = 'paused';
+  /** @type {{id:number,x:number,y:number,dragged:boolean}|null} */
   let pointer = null;
 
-  /** @param {'menu' | 'locked' | 'drag'} next */
+  const saver = new SaveQueue(/** @returns {Snapshot} */ () => ({
+    ...snapshot,
+    time: worldTime,
+    player: { feet: [...player.feet], yaw: player.yaw, pitch: player.pitch, index: hotbar.index, slots: [...hotbar.slots] },
+    edits: collectEdits(world),
+  }), value => platform.save(snapshot.info.id, value));
+
+  const buttons = hotbar.slots.map((_, index) => {
+    const button = document.createElement('button');
+    button.className = 'slot';
+    button.type = 'button';
+    const number = document.createElement('span');
+    number.textContent = String(index + 1);
+    number.setAttribute('aria-hidden', 'true');
+    const icon = document.createElement('canvas');
+    icon.width = icon.height = TILE_SIZE;
+    icon.setAttribute('aria-hidden', 'true');
+    button.append(number, icon);
+    slots.append(button);
+    return { button, context: icon.getContext('2d'), id: -1 };
+  });
+
+  function showSelection() {
+    selection.textContent = blocks[hotbar.selected].name;
+    clearTimeout(selectionTimer);
+    selectionTimer = window.setTimeout(() => { selection.textContent = ''; }, 1400);
+    buttons.forEach((slot, index) => {
+      const id = hotbar.slots[index];
+      slot.button.setAttribute('aria-pressed', String(index === hotbar.index));
+      if (id === slot.id) return;
+      const { name, textures } = blocks[id];
+      slot.id = id;
+      slot.button.title = name;
+      slot.button.setAttribute('aria-label', name);
+      slot.context?.putImageData(new ImageData(texturePixels(textures.side), TILE_SIZE), 0, 0);
+    });
+  }
+
+  /** @param {'paused' | 'locked' | 'drag'} next */
   function setMode(next) {
     if (next === mode) return;
     mode = next;
-    const playing = mode !== 'menu';
-    game.classList.toggle('playing', playing);
+    const playing = mode !== 'paused';
     game.classList.toggle('drag-look', mode === 'drag');
     dragHint.hidden = mode !== 'drag';
-    slots.inert = playing;
+    slots.inert = true;
     keys.clear();
     jump = false;
+    sprinting = false;
     accumulator = 0;
+    if (pointer && canvas.hasPointerCapture(pointer.id)) canvas.releasePointerCapture(pointer.id);
     pointer = null;
+    redraw = true;
     if (playing) {
       canvas.focus();
       showSelection();
-      return;
+      callbacks.play();
+    } else {
+      audio.stopGameplay();
+      callbacks.pause();
     }
-    game.classList.add('paused');
-    title.textContent = 'Paused.';
-    description.textContent = useDrag ? 'Drag or use the arrow keys to look. Press Q to remove and E to place.' : 'Resume to keep exploring and building.';
-    const label = enter.firstChild;
-    if (label) label.textContent = 'Resume field ';
-    if (!lostContext) enter.focus();
   }
 
-  const useDragMode = () => {
+  function pause() {
+    awaitingLock = false;
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
+    setMode('paused');
+  }
+
+  function dragMode() {
     if (!awaitingLock || lostContext) return;
     awaitingLock = false;
-    useDrag = true;
+    fallback = true;
     setMode('drag');
-  };
-  enter.addEventListener('click', () => {
-    if (awaitingLock || lostContext) return;
-    if (useDrag) {
+  }
+
+  function resume() {
+    if (!spawnReady || awaitingLock || lostContext) return;
+    if (fallback || !canvas.requestPointerLock) {
       setMode('drag');
       return;
     }
     awaitingLock = true;
-    try {
-      canvas.requestPointerLock()?.catch(useDragMode);
-    } catch {
-      useDragMode();
-    }
-  });
-  document.addEventListener('pointerlockerror', useDragMode);
-  document.addEventListener('pointerlockchange', () => {
-    awaitingLock = false;
-    if (lostContext) return;
-    if (document.pointerLockElement === canvas) setMode('locked');
-    else if (mode === 'locked') setMode('menu');
-  });
-  window.addEventListener('blur', () => {
-    keys.clear();
-    jump = false;
-    if (mode === 'locked') document.exitPointerLock();
-    if (mode === 'drag') setMode('menu');
-  });
+    try { canvas.requestPointerLock()?.catch(dragMode); }
+    catch { dragMode(); }
+  }
+
+  /** @param {number} dx @param {number} dy */
+  function look(dx, dy) {
+    player.look(dx * settings.sensitivity, dy * settings.sensitivity * (settings.invertY ? -1 : 1));
+  }
 
   /** @param {number} material */
   function edit(material) {
     const hit = pickBlock(world, player.eye, player.direction);
-    editBlock(world, player, hit, material);
+    if (editBlock(world, player, hit, material)) {
+      saver.mark();
+      audio.play(material === Block.AIR ? 'break' : 'place');
+    }
   }
 
   function pickMaterial() {
@@ -189,19 +189,29 @@ function start(canvas, enter, game) {
     showSelection();
   }
 
+  document.addEventListener('pointerlockerror', dragMode, options);
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement === canvas) {
+      if (awaitingLock) setMode('locked');
+      else if (mode !== 'locked') document.exitPointerLock();
+    } else if (mode === 'locked') setMode('paused');
+    awaitingLock = false;
+  }, options);
+  window.addEventListener('blur', pause, options);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); }, options);
   document.addEventListener('keydown', event => {
+    if (mode === 'paused') return;
     if (event.code === 'F3' && !event.repeat) {
       event.preventDefault();
-      debug.hidden = !debug.hidden;
-      return;
-    }
-    if (mode === 'menu') return;
-    if (movement.has(event.code)) {
+      callbacks.debug(!settings.debug);
+    } else if (movement.has(event.code)) {
       event.preventDefault();
-      if (!event.repeat) {
-        keys.add(event.code);
-        if (event.code === 'Space') jump = true;
+      if (event.repeat) return;
+      if (settings.toggleSprint && event.code.startsWith('Shift') && !keys.has('ShiftLeft') && !keys.has('ShiftRight')) {
+        sprinting = !sprinting;
       }
+      keys.add(event.code);
+      if (event.code === 'Space') jump = true;
     } else if (/^(Digit|Numpad)[1-9]$/.test(event.code)) {
       event.preventDefault();
       hotbar.select(Number(event.code.at(-1)) - 1);
@@ -212,32 +222,33 @@ function start(canvas, enter, game) {
     } else if (event.code === 'KeyR' && !event.repeat) {
       event.preventDefault();
       pickMaterial();
-    } else if (event.code === 'Escape' && mode === 'drag') {
+    } else if (event.code === 'Escape') {
       event.preventDefault();
-      setMode('menu');
+      pause();
     }
-  });
-  document.addEventListener('keyup', event => keys.delete(event.code));
+  }, options);
+  document.addEventListener('keyup', event => keys.delete(event.code), options);
   document.addEventListener('mousemove', event => {
-    if (mode === 'locked') player.look(event.movementX, event.movementY);
-  });
-  canvas.addEventListener('wheel', event => {
-    if (mode === 'menu' || event.ctrlKey) return;
-    event.preventDefault();
-    if (event.deltaY === 0) return;
-    hotbar.cycle(event.deltaY);
-    showSelection();
-  }, { passive: false });
-  canvas.addEventListener('contextmenu', event => {
-    if (mode !== 'menu') event.preventDefault();
-  });
+    if (mode === 'locked') look(event.movementX, event.movementY);
+  }, options);
   document.addEventListener('mousedown', event => {
     if (mode !== 'locked' || document.pointerLockElement !== canvas) return;
     event.preventDefault();
     if (event.button === 0) edit(Block.AIR);
     if (event.button === 1) pickMaterial();
     if (event.button === 2) edit(hotbar.selected);
-  });
+  }, options);
+  canvas.addEventListener('wheel', event => {
+    if (mode === 'paused' || event.ctrlKey) return;
+    event.preventDefault();
+    if (event.deltaY) {
+      hotbar.cycle(event.deltaY);
+      showSelection();
+    }
+  }, { ...options, passive: false });
+  canvas.addEventListener('contextmenu', event => {
+    if (mode !== 'paused') event.preventDefault();
+  }, options);
   canvas.addEventListener('pointerdown', event => {
     if (mode !== 'drag' || !event.isPrimary) return;
     event.preventDefault();
@@ -246,83 +257,167 @@ function start(canvas, enter, game) {
     if (event.button !== 0) return;
     pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, dragged: false };
     canvas.setPointerCapture(event.pointerId);
-  });
+  }, options);
   canvas.addEventListener('pointermove', event => {
     if (!pointer || pointer.id !== event.pointerId) return;
     const dx = event.clientX - pointer.x;
     const dy = event.clientY - pointer.y;
     if (!pointer.dragged && Math.hypot(dx, dy) < 4) return;
-    player.look(dx, dy);
+    look(dx, dy);
     pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, dragged: true };
-  });
+  }, options);
   canvas.addEventListener('pointerup', event => {
     if (!pointer || pointer.id !== event.pointerId) return;
     if (!pointer.dragged && event.button === 0) edit(Block.AIR);
     pointer = null;
-  });
+  }, options);
   canvas.addEventListener('auxclick', event => {
-    if (mode !== 'menu') event.preventDefault();
-  });
-  canvas.addEventListener('lostpointercapture', () => { pointer = null; });
+    if (mode !== 'paused') event.preventDefault();
+  }, options);
+  canvas.addEventListener('lostpointercapture', () => { pointer = null; }, options);
   canvas.addEventListener('webglcontextlost', () => {
     lostContext = true;
-    enter.disabled = true;
-    status.textContent = 'The graphics context was lost. Reload to return to the field.';
-    if (mode === 'locked') document.exitPointerLock();
-    setMode('menu');
-  });
+    pause();
+    callbacks.pause();
+    callbacks.message('The graphics context was lost. Save and restart WildStrata to continue.');
+  }, options);
+  window.addEventListener('resize', () => { redraw = true; }, options);
+
+  /** @param {boolean} manual */
+  async function save(manual = false) {
+    lastAttempt = performance.now();
+    savesPending++;
+    saveStatus = 'Saving';
+    try {
+      await saver.save(manual);
+      saveStatus = 'Saved';
+      if (manual) callbacks.message('World saved.');
+      else callbacks.message('');
+    } catch (error) {
+      saveStatus = 'Save failed';
+      callbacks.message('Save failed. ' + (error instanceof Error ? error.message : 'Please try again.'));
+      throw error;
+    } finally {
+      savesPending--;
+    }
+  }
 
   /** @param {number} time */
   function frame(time) {
-    const frameMs = Math.max(0, time - lastTime);
-    const elapsed = Math.min(frameMs / 1000, 0.05);
-    lastTime = time;
     if (lostContext) return;
-    frames++;
-    slowest = Math.max(slowest, frameMs);
-    world.stream(player.feet[0], player.feet[2]);
-    renderer.sync(world);
+    animation = requestAnimationFrame(frame);
+    const interval = settings.fps ? 1000 / settings.fps : 0;
+    if (time + 0.75 < nextDraw) return;
+    const frameMs = Math.max(0, time - lastTime);
+    lastTime = time;
+    nextDraw = interval ? Math.max(nextDraw + interval, time - interval + 1) : time;
+    const playing = mode !== 'paused';
+    const streaming = playing || !spawnReady || redraw;
+    if (streaming) {
+      world.stream(player.feet[0], player.feet[2]);
+      renderer.sync(world);
+    }
     if (!spawnReady && spawnArea.every(key => renderer.chunks.has(key))) {
       spawnReady = true;
-      enter.disabled = false;
-      status.textContent = '';
+      callbacks.ready();
     }
-    if (mode !== 'menu') {
-      accumulator += elapsed;
-      while (accumulator >= step) {
+    if (playing) {
+      frames++;
+      slowest = Math.max(slowest, frameMs);
+      worldTime = advanceClock(worldTime, Math.min(frameMs, 250) / 1000, snapshot.dayMinutes);
+      saver.mark();
+      accumulator += Math.min(frameMs / 1000, 0.05);
+      while (accumulator >= fixedStep) {
         const lookX = Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft'));
         const lookY = Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp'));
-        if (lookX || lookY) player.look(lookX * 6, lookY * 6);
-        player.step(world, keys, step, jump);
+        if (lookX || lookY) look(lookX * 6, lookY * 6);
+        const sprint = settings.toggleSprint ? sprinting : keys.has('ShiftLeft') || keys.has('ShiftRight');
+        const [oldX, , oldZ] = player.feet;
+        const wasGrounded = player.grounded;
+        if (jump && wasGrounded) audio.play('jump');
+        player.step(world, keys, fixedStep, jump, sprint);
+        if (player.grounded) {
+          if (!wasGrounded) audio.play('land');
+          stepDistance += Math.hypot(player.feet[0] - oldX, player.feet[2] - oldZ);
+          if (stepDistance >= (sprint ? 1.55 : 1.3)) {
+            stepDistance = 0;
+            audio.play('step');
+          }
+        }
         jump = false;
-        accumulator -= step;
+        accumulator -= fixedStep;
       }
     }
+    if (!savesPending && saver.dirty && autosaveDue(time, lastAttempt, settings.autosave)) void save().catch(() => {});
+    if (!streaming) return;
+    redraw = false;
     const [x, y, z] = player.feet;
     const position = player.feet.map(value => Math.floor(value + 0.00002)).join(' / ');
     if (coordinates.textContent !== position) coordinates.textContent = position;
     const eye = player.eye;
     const underwater = world.get(Math.floor(x), Math.floor(eye[1]), Math.floor(z)) === Block.WATER;
-    const target = mode === 'menu' ? null : pickBlock(world, eye, player.direction)?.cell ?? null;
-    renderer.render(player, target, renderDistance, underwater);
-    if (time - sampleStart >= 500) {
-      const mean = (time - sampleStart) / frames;
-      fps.textContent = `${Math.round(1000 / mean)} FPS`;
-      if (!debug.hidden) {
-        debug.textContent = [
-          `${fps.textContent} · ${mean.toFixed(1)} ms avg · ${slowest.toFixed(1)} ms max`,
-          `XYZ ${x.toFixed(1)} / ${y.toFixed(1)} / ${z.toFixed(1)}`,
-          `Chunk ${chunkCoord(x)} / ${chunkCoord(z)} · ${world.terrain.column(Math.floor(x), Math.floor(z)).biome}`,
-          `Seed ${seed} · Render distance ${renderDistance}`,
-          `Loaded ${world.chunks.size} · Generation ${world.pendingGeneration} · Mesh ${world.dirtyMeshes.size}`,
-          `Drawn triangles ${renderer.triangles.toLocaleString()}`,
-        ].join('\n');
-      }
+    const wading = world.get(Math.floor(x), Math.floor(y + 0.15), Math.floor(z)) === Block.WATER;
+    if (playing && wading !== priorWater) audio.play('water');
+    priorWater = wading;
+    const target = playing ? pickBlock(world, eye, player.direction)?.cell ?? null : null;
+    const light = atmosphere(worldTime);
+    if (time - lastSkyUpdate > 200) {
+      sky.style.backgroundImage = skyGradient(light);
+      lastSkyUpdate = time;
+    }
+    renderer.render(player, target, settings.radius, underwater, settings.resolution, settings.fov, light);
+    if (!playing) {
+      sampleStart = time;
       frames = 0;
       slowest = 0;
-      sampleStart = time;
+      return;
     }
-    requestAnimationFrame(frame);
+    if (time - sampleStart < 500) return;
+    const mean = (time - sampleStart) / frames;
+    fps.textContent = Math.round(1000 / mean) + ' FPS';
+    if (settings.debug) {
+      debug.textContent = [
+        'WildStrata v0.1.0 · ' + snapshot.info.name,
+        fps.textContent + ' · ' + mean.toFixed(1) + ' ms avg · ' + slowest.toFixed(1) + ' ms max',
+        'XYZ ' + x.toFixed(2) + ' / ' + y.toFixed(2) + ' / ' + z.toFixed(2),
+        'Chunk ' + chunkCoord(x) + ' / ' + chunkCoord(z) + ' · ' + world.terrain.column(Math.floor(x), Math.floor(z)).biome,
+        'Seed ' + snapshot.info.seed + ' · Radius ' + settings.radius + ' · Time ' + worldTime.toFixed(4),
+        'Loaded ' + world.chunks.size + ' · Generation ' + world.pendingGeneration + ' · Mesh ' + world.dirtyMeshes.size,
+        'Drawn triangles ' + renderer.triangles.toLocaleString(),
+        saveStatus + (saver.dirty ? ' · Unsaved progress' : '') + ' · Last save ' +
+          (saver.lastSaved ? new Date(saver.lastSaved).toLocaleTimeString() : snapshot.info.lastPlayedAt ?? '—'),
+      ].join('\n');
+    }
+    frames = 0;
+    slowest = 0;
+    sampleStart = time;
   }
-  requestAnimationFrame(frame);
+
+  showSelection();
+  animation = requestAnimationFrame(frame);
+  return {
+    resume, pause, save,
+    /** @param {Preferences} value */
+    apply(value) {
+      settings = value;
+      sprinting = false;
+      nextDraw = performance.now();
+      world.setRenderDistance(value.radius);
+      redraw = true;
+    },
+    dispose() {
+      pause();
+      listeners.abort();
+      clearTimeout(selectionTimer);
+      cancelAnimationFrame(animation);
+      renderer.dispose();
+      world.chunks.clear();
+      world.dirtyMeshes.clear();
+      world.modifications.clear();
+      slots.replaceChildren();
+      debug.textContent = '';
+    },
+  };
 }
+
+runApp(startSession);

@@ -81,12 +81,11 @@ export class Player {
   }
 
   /** Advance by one fixed step.
-   * @param {World} world @param {ReadonlySet<string>} keys @param {number} dt @param {boolean} jump */
-  step(world, keys, dt, jump) {
+   * @param {World} world @param {ReadonlySet<string>} keys @param {number} dt @param {boolean} jump @param {boolean} sprint */
+  step(world, keys, dt, jump, sprint = keys.has('ShiftLeft') || keys.has('ShiftRight')) {
     const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
     const right = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
     const swimming = world.get(Math.floor(this.feet[0]), Math.floor(this.feet[1] + 0.15), Math.floor(this.feet[2])) === Block.WATER;
-    const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
     const speed = (swimming ? (sprint ? 3.9 : 2.9) : (sprint ? 6.1 : 4.1)) * dt /
       (Math.hypot(forward, right) || 1);
     const sin = Math.sin(this.yaw);

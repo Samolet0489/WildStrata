@@ -5,53 +5,156 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#17201c">
   <title>WildStrata</title>
-  <meta name="description" content="Explore a first-person voxel landscape and reshape it one block at a time.">
+  <meta name="description" content="Explore and reshape a seed-generated voxel wilderness.">
+  <link rel="icon" href="./branding/icon.png">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <main class="game">
-    <div class="sky" aria-hidden="true"><div class="sun"></div></div>
-    <canvas id="field" tabindex="-1" aria-label="First-person view of the voxel terrain"></canvas>
+  <main class="game" id="game" data-view="home">
+    <div class="sky" id="sky" aria-hidden="true"></div>
+    <div class="landscape" aria-hidden="true"></div>
+    <canvas id="field" tabindex="-1" aria-label="First-person view of the voxel terrain" hidden></canvas>
     <div class="scrim" aria-hidden="true"></div>
     <header class="top">
-      <div class="brand"><span class="mark" aria-hidden="true"></span><span>WILDSTRATA</span></div>
-      <div class="location"><span aria-hidden="true"></span>SEED <span id="seed"></span></div>
+      <div class="brand"><img src="./branding/icon.png" width="34" height="34" alt=""> WILDSTRATA</div>
+      <div class="location" id="world-label" hidden></div>
     </header>
+    <aside id="status" class="status" role="status" hidden></aside>
 
-    <section class="brief" aria-labelledby="title">
-      <p class="eyebrow">FREE BUILD</p>
-      <h1 id="title">Wild<span>Strata</span></h1>
-      <p id="description" class="description">Explore forests, ridges, and coastlines. Reshape the terrain one block at a time.</p>
-      <button id="enter" class="enter" type="button" aria-describedby="description">Enter the field <span aria-hidden="true">+</span></button>
-      <p id="status" class="status" role="status"></p>
-    </section>
+    <div class="menu">
+      <section class="hero" data-panel="home" aria-labelledby="title">
+        <h1 id="title">Wild<span>Strata</span></h1>
+        <p>Explore. Shape. Create.</p>
+        <div class="actions">
+          <button class="primary" id="play" type="button">Play</button>
+          <button id="create" type="button">Create World</button>
+          <button id="settings" type="button">Settings</button>
+          <button id="exit" type="button">Exit Game</button>
+        </div>
+      </section>
 
-    <section class="controls" aria-label="Game controls">
-      <h2>Field controls</h2>
-      <dl>
-        <div><dt><kbd>W A S D</kbd></dt><dd>Move</dd></div>
-        <div><dt><kbd>Mouse / Arrows</kbd></dt><dd>Look</dd></div>
-        <div><dt><kbd>Space</kbd></dt><dd>Jump / swim up</dd></div>
-        <div><dt><kbd>Shift</kbd></dt><dd>Sprint</dd></div>
-        <div><dt><kbd>Left click / Q</kbd></dt><dd>Remove</dd></div>
-        <div><dt><kbd>Right click / E</kbd></dt><dd>Place</dd></div>
-        <div><dt><kbd>Middle click / R</kbd></dt><dd>Pick block</dd></div>
-        <div><dt><kbd>1–9 / Wheel</kbd></dt><dd>Select slot</dd></div>
-        <div><dt><kbd>Esc</kbd></dt><dd>Pause</dd></div>
-        <div><dt><kbd>F3</kbd></dt><dd>Diagnostics</dd></div>
-      </dl>
-    </section>
+      <section class="panel" data-panel="worlds" aria-labelledby="worlds-title" hidden>
+        <h2 id="worlds-title">Your worlds</h2>
+        <div id="world-list" class="world-list"></div>
+        <div class="row">
+          <button class="primary" id="create-from-worlds" type="button">Create World</button>
+          <button id="worlds-back" type="button">Back</button>
+        </div>
+      </section>
+
+      <section class="panel" data-panel="create" aria-labelledby="create-title" hidden>
+        <h2 id="create-title">Create a world</h2>
+        <form id="create-form">
+          <label>World name <input name="name" required maxlength="60" value="New wilderness"></label>
+          <label>Seed <input name="seed" type="number" min="-2147483648" max="2147483647" placeholder="Random if left empty"></label>
+          <label>Day length (minutes) <input name="day" type="number" min="1" max="120" value="20" required></label>
+          <div class="row">
+            <button class="primary" type="submit">Create World</button>
+            <button id="create-back" type="button">Back</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="panel" data-panel="loading" aria-labelledby="loading-title" hidden>
+        <h2 id="loading-title">Preparing terrain</h2>
+        <p id="load-progress" role="status">Reading world data…</p>
+        <button class="primary" id="enter" type="button" disabled>Enter World</button>
+      </section>
+
+      <section class="panel" data-panel="paused" aria-labelledby="pause-title" hidden>
+        <h2 id="pause-title">Paused</h2>
+        <div class="actions">
+          <button class="primary" id="resume" type="button">Resume Game</button>
+          <button id="pause-settings" type="button">Settings</button>
+          <button id="save" type="button">Save World</button>
+          <button id="save-quit" type="button">Save and Quit to Main Menu</button>
+          <button id="pause-exit" type="button">Quit Game</button>
+        </div>
+      </section>
+
+      <section class="panel" data-panel="settings" aria-labelledby="settings-title" hidden>
+        <h2 id="settings-title">Settings</h2>
+        <form id="settings-form">
+          <fieldset>
+            <legend>Graphics</legend>
+            <label>Quality preset <select id="quality"><option value="">Custom</option><option value="low">Low</option><option value="balanced">Balanced</option><option value="high">High</option></select></label>
+            <label>Render distance (chunks) <input name="radius" type="number" min="2" max="8" required></label>
+            <label>Resolution scale <input name="resolution" type="number" min="0.5" max="1.5" step="0.05" required></label>
+            <label>Frame-rate cap <select name="fps"><option value="0">Display refresh</option><option>30</option><option>60</option><option>120</option></select></label>
+            <label>Vertical field of view <input name="fov" type="number" min="55" max="100" required></label>
+            <label id="fullscreen-setting">Fullscreen <input name="fullscreen" type="checkbox"></label>
+            <label>Debug overlay <input name="debug" type="checkbox"></label>
+          </fieldset>
+          <fieldset>
+            <legend>Controls</legend>
+            <label>Mouse sensitivity <input name="sensitivity" type="number" min="0.25" max="3" step="0.05" required></label>
+            <label>Invert vertical look <input name="invertY" type="checkbox"></label>
+            <label>Toggle sprint <input name="toggleSprint" type="checkbox"></label>
+            <details>
+              <summary>Keyboard and mouse controls</summary>
+              <dl class="bindings">
+                <div><dt>Move</dt><dd>W A S D</dd></div>
+                <div><dt>Look</dt><dd>Mouse or arrows</dd></div>
+                <div><dt>Jump / swim up</dt><dd>Space</dd></div>
+                <div><dt>Sprint</dt><dd>Shift</dd></div>
+                <div><dt>Remove</dt><dd>Left click / Q</dd></div>
+                <div><dt>Place</dt><dd>Right click / E</dd></div>
+                <div><dt>Pick block</dt><dd>Middle click / R</dd></div>
+                <div><dt>Select slot</dt><dd>1–9 / wheel</dd></div>
+                <div><dt>Pause / diagnostics</dt><dd>Esc / F3</dd></div>
+                <div id="fullscreen-control"><dt>Fullscreen</dt><dd>F11</dd></div>
+              </dl>
+            </details>
+          </fieldset>
+          <fieldset>
+            <legend>Audio</legend>
+            <label>Master volume <input name="master" type="range" min="0" max="1" step="0.01"></label>
+            <label>Effects volume <input name="effects" type="range" min="0" max="1" step="0.01"></label>
+            <label>Mute <input name="mute" type="checkbox"></label>
+          </fieldset>
+          <fieldset>
+            <legend>Save</legend>
+            <label>Autosave interval (seconds) <input name="autosave" type="number" min="10" max="600" required></label>
+          </fieldset>
+        </form>
+        <div class="row">
+          <button class="primary" id="settings-back" type="button">Done</button>
+          <button id="settings-reset" type="button">Reset to Defaults</button>
+        </div>
+      </section>
+
+      <section class="panel" data-panel="saving" aria-labelledby="saving-title" hidden>
+        <h2 id="saving-title">Saving world</h2>
+        <p>Writing your latest changes…</p>
+      </section>
+      <section class="panel" data-panel="shutdown" aria-labelledby="shutdown-title" hidden>
+        <h2 id="shutdown-title">Closing WildStrata</h2>
+      </section>
+    </div>
+
+    <dialog id="world-dialog">
+      <form id="world-dialog-form">
+        <h2 id="dialog-title"></h2>
+        <p id="dialog-description"></p>
+        <label id="rename-label">World name <input name="name" maxlength="60"></label>
+        <div class="row">
+          <button id="dialog-confirm" class="primary" type="submit">Confirm</button>
+          <button id="dialog-cancel" type="button">Cancel</button>
+        </div>
+      </form>
+    </dialog>
 
     <div class="reticle" aria-hidden="true"></div>
     <pre id="debug" class="debug" hidden></pre>
-    <footer class="hud">
-      <div class="coordinates"><span>POSITION</span><output id="coordinates">—</output><output id="fps" aria-label="Frame rate" aria-live="off"></output></div>
+    <footer class="hud" hidden>
+      <div class="coordinates"><output id="coordinates" aria-label="Position"></output><output id="fps" aria-label="Frame rate"></output></div>
       <div class="inventory">
         <p id="selected" aria-live="polite"></p>
         <div id="slots" class="slots" role="group" aria-label="Building materials"></div>
       </div>
       <div class="pause-hint"><span id="drag-hint" hidden>Drag or use arrows to look</span><kbd>Esc</kbd> Pause</div>
     </footer>
+    <footer class="version">v0.1.0</footer>
   </main>
   <script type="module" src="./src/main.js"></script>
 </body>

@@ -63,7 +63,8 @@ export function buildChunkMesh(world, { cx, cz, cells, topY }) {
           const uv = textureUVs[side === 2 ? textures.top : side === 3 ? textures.bottom : textures.side];
           for (const index of triangles) {
             const [dx, dy, dz] = corners[index];
-            vertices.push(x + dx, y + dy, z + dz, uv[index][0], uv[index][1], shade * tone);
+            // Pack the face index and shade into one attribute to keep the vertex stride.
+            vertices.push(x + dx, y + dy, z + dz, uv[index][0], uv[index][1], side * 2 + shade * tone);
           }
         }
       }

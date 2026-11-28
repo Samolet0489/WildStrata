@@ -1,6 +1,7 @@
 import { CHUNK_SIZE } from './settings.js';
 import { VERTEX_SIZE, buildChunkMesh } from './mesher.js';
 import { ATLAS_HEIGHT, ATLAS_WIDTH, buildAtlas } from './textures.js';
+import { atmosphere } from './atmosphere.js';
 
 /** @typedef {import('./world.js').Vec3} Vec3 */
 /** @typedef {import('./world.js').World} World */
@@ -15,6 +16,8 @@ const vertexSource = `
   attribute float aShade;
   uniform vec3 uOffset, uRight, uUp, uForward;
   uniform vec2 uScale;
+  uniform vec3 uSun;
+  uniform vec2 uLighting;
   varying mediump vec2 vUV;
   varying mediump float vShade;
   varying mediump vec2 vGround;
@@ -24,7 +27,10 @@ const vertexSource = `
     gl_Position = vec4(dot(offset, uRight) * uScale.x, dot(offset, uUp) * uScale.y,
       depth - 0.08, depth);
     vUV = aUV;
-    vShade = aShade;
+    float side = floor(aShade * 0.5);
+    float facing = side < 2.0 ? uSun.x : (side < 4.0 ? uSun.y : uSun.z);
+    facing *= mod(side, 2.0) < 1.0 ? 1.0 : -1.0;
+    vShade = (aShade - side * 2.0) * (uLighting.x + max(0.0, facing) * uLighting.y);
     vGround = offset.xz;
   }
 `;
@@ -39,19 +45,22 @@ const fragmentSource = `
   uniform vec2 uFog;
   uniform float uHeight;
   uniform bool uUnderwater;
+  uniform vec3 uHorizon, uZenith, uTint;
   void main() {
     if (uOutline) {
-      gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+      gl_FragColor = vec4(0.10, 0.13, 0.08, 1.0);
       return;
     }
     vec4 tile = texture2D(uAtlas, vUV);
     if (tile.a == 0.0) discard;
-    vec3 color = tile.rgb * vShade;
-    vec3 sky = mix(vec3(0.788, 0.863, 0.851), vec3(0.431, 0.647, 0.718), gl_FragCoord.y / uHeight);
+    vec3 color = tile.rgb * vShade * uTint;
+    vec3 sky = mix(uHorizon, uZenith, gl_FragCoord.y / uHeight);
     if (uUnderwater) sky = vec3(0.20, 0.43, 0.52);
     gl_FragColor = vec4(mix(color, sky, smoothstep(uFog.x, uFog.y, length(vGround))), tile.a);
   }
 `;
+
+const defaultLight = atmosphere(0.35);
 
 /** @param {WebGLRenderingContext} gl @param {number} type @param {string} source */
 function compile(gl, type, source) {
@@ -87,6 +96,7 @@ export class Renderer {
     this.canvas = canvas;
     const program = gl.createProgram();
     if (!program) throw new Error('WebGL could not create a program.');
+    this.program = program;
     const vertex = compile(gl, gl.VERTEX_SHADER, vertexSource);
     const fragment = compile(gl, gl.FRAGMENT_SHADER, fragmentSource);
     gl.attachShader(program, vertex);
@@ -98,9 +108,11 @@ export class Renderer {
     gl.useProgram(program);
     this.attributes = ['aPosition', 'aUV', 'aShade'].map(name => gl.getAttribLocation(program, name));
     for (const location of this.attributes) gl.enableVertexAttribArray(location);
-    this.uniforms = ['uOffset', 'uRight', 'uUp', 'uForward', 'uScale', 'uOutline', 'uFog', 'uHeight', 'uUnderwater']
+    this.uniforms = ['uOffset', 'uRight', 'uUp', 'uForward', 'uScale', 'uOutline', 'uFog', 'uHeight', 'uUnderwater',
+      'uSun', 'uLighting', 'uHorizon', 'uZenith', 'uTint']
       .map(name => gl.getUniformLocation(program, name));
     const atlas = gl.createTexture();
+    this.atlas = atlas;
     this.outline = gl.createBuffer();
     if (!atlas || !this.outline) throw new Error('WebGL could not allocate terrain resources.');
     gl.bindTexture(gl.TEXTURE_2D, atlas);
@@ -120,6 +132,19 @@ export class Renderer {
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.enable(gl.DEPTH_TEST);
     gl.enable(gl.CULL_FACE);
+  }
+
+  dispose() {
+    const { gl } = this;
+    for (const mesh of this.chunks.values()) {
+      gl.deleteBuffer(mesh.opaque);
+      gl.deleteBuffer(mesh.translucent);
+    }
+    this.chunks.clear();
+    gl.deleteBuffer(this.outline);
+    gl.deleteTexture(this.atlas);
+    gl.useProgram(null);
+    gl.deleteProgram(this.program);
   }
 
   /** @param {World} world */
@@ -177,9 +202,9 @@ export class Renderer {
   }
 
   /** @param {Player} player @param {Vec3|null} selected @param {number} radius @param {boolean} underwater */
-  render(player, selected, radius, underwater) {
+  render(player, selected, radius, underwater, resolution = 1, fov = 72, light = defaultLight) {
     const { gl, canvas, uniforms } = this;
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const ratio = Math.min(window.devicePixelRatio || 1, 2) * resolution;
     const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
     const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
     if (canvas.width !== width || canvas.height !== height) {
@@ -190,7 +215,12 @@ export class Renderer {
     if (underwater) gl.clearColor(0.20, 0.43, 0.52, 1);
     else gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const [offset, right, up, forward, scale, outline, fog, skyHeight, submerged] = uniforms;
+    const [offset, right, up, forward, scale, outline, fog, skyHeight, submerged, sun, lighting, horizon, zenith, tint] = uniforms;
+    gl.uniform3fv(sun, light.sun);
+    gl.uniform2f(lighting, light.ambient, light.direct);
+    gl.uniform3fv(horizon, light.horizon);
+    gl.uniform3fv(zenith, light.zenith);
+    gl.uniform3fv(tint, light.tint);
     const sin = Math.sin(player.yaw);
     const cos = Math.cos(player.yaw);
     const pitch = Math.sin(player.pitch);
@@ -200,7 +230,7 @@ export class Renderer {
     gl.uniform3f(right, cos, 0, sin);
     gl.uniform3f(up, -sin * pitch, cosPitch, cos * pitch);
     gl.uniform3fv(forward, direction);
-    const focal = 1 / Math.tan(Math.PI * 0.20);
+    const focal = 1 / Math.tan(fov * Math.PI / 360);
     const horizontal = focal * height / width;
     gl.uniform2f(scale, horizontal, focal);
     const fogEnd = underwater ? 14 : radius * CHUNK_SIZE;

@@ -56,6 +56,13 @@ export class World {
     return this.#requests.length - this.#requestIndex;
   }
 
+  /** @param {number} distance */
+  setRenderDistance(distance) {
+    if (!Number.isInteger(distance) || distance < 2 || distance > 8 || distance === this.settings.renderDistance) return;
+    this.settings = Object.freeze({ ...this.settings, renderDistance: distance });
+    this.centerX = this.centerZ = Infinity;
+  }
+
   /** @param {number} cx @param {number} cz */
   chunkAt(cx, cz) {
     return this.chunks.get(chunkKey(cx, cz));
