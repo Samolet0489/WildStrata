@@ -1,0 +1,264 @@
+import { CHUNK_SIZE } from './settings.js';
+import { VERTEX_SIZE, buildChunkMesh } from './mesher.js';
+import { ATLAS_HEIGHT, ATLAS_WIDTH, buildAtlas } from './textures.js';
+
+/** @typedef {import('./world.js').Vec3} Vec3 */
+/** @typedef {import('./world.js').World} World */
+/** @typedef {import('./world.js').Chunk} Chunk */
+/** @typedef {import('./player.js').Player} Player */
+/** @typedef {{ terrain: Chunk, opaque: WebGLBuffer|null, translucent: WebGLBuffer|null,
+ * opaqueCount: number, translucentCount: number, depth: number }} RenderChunk */
+
+const vertexSource = `
+  attribute vec3 aPosition;
+  attribute vec2 aUV;
+  attribute float aShade;
+  uniform vec3 uOffset, uRight, uUp, uForward;
+  uniform vec2 uScale;
+  varying mediump vec2 vUV;
+  varying mediump float vShade;
+  varying mediump vec2 vGround;
+  void main() {
+    vec3 offset = aPosition + uOffset;
+    float depth = dot(offset, uForward);
+    gl_Position = vec4(dot(offset, uRight) * uScale.x, dot(offset, uUp) * uScale.y,
+      depth - 0.08, depth);
+    vUV = aUV;
+    vShade = aShade;
+    vGround = offset.xz;
+  }
+`;
+
+const fragmentSource = `
+  precision mediump float;
+  varying mediump vec2 vUV;
+  varying mediump float vShade;
+  varying mediump vec2 vGround;
+  uniform sampler2D uAtlas;
+  uniform bool uOutline;
+  uniform vec2 uFog;
+  uniform float uHeight;
+  uniform bool uUnderwater;
+  void main() {
+    if (uOutline) {
+      gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+      return;
+    }
+    vec4 tile = texture2D(uAtlas, vUV);
+    if (tile.a == 0.0) discard;
+    vec3 color = tile.rgb * vShade;
+    vec3 sky = mix(vec3(0.788, 0.863, 0.851), vec3(0.431, 0.647, 0.718), gl_FragCoord.y / uHeight);
+    if (uUnderwater) sky = vec3(0.20, 0.43, 0.52);
+    gl_FragColor = vec4(mix(color, sky, smoothstep(uFog.x, uFog.y, length(vGround))), tile.a);
+  }
+`;
+
+/** @param {WebGLRenderingContext} gl @param {number} type @param {string} source */
+function compile(gl, type, source) {
+  const shader = gl.createShader(type);
+  if (!shader) throw new Error('WebGL could not create a shader.');
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) || 'Shader failed.');
+  return shader;
+}
+
+function buildOutline() {
+  const vertices = [];
+  for (let axis = 0; axis < 3; axis++) {
+    for (let corner = 0; corner < 4; corner++) {
+      const start = [-0.006, -0.006, -0.006];
+      if (corner & 1) start[(axis + 1) % 3] += 1.012;
+      if (corner & 2) start[(axis + 2) % 3] += 1.012;
+      const end = [...start];
+      end[axis] += 1.012;
+      vertices.push(...start, 0, 0, 1, ...end, 0, 0, 1);
+    }
+  }
+  return new Float32Array(vertices);
+}
+
+export class Renderer {
+  /** @param {HTMLCanvasElement} canvas */
+  constructor(canvas) {
+    const gl = canvas.getContext('webgl', { alpha: true, antialias: true });
+    if (!gl) throw new Error('WebGL is unavailable.');
+    this.gl = gl;
+    this.canvas = canvas;
+    const program = gl.createProgram();
+    if (!program) throw new Error('WebGL could not create a program.');
+    const vertex = compile(gl, gl.VERTEX_SHADER, vertexSource);
+    const fragment = compile(gl, gl.FRAGMENT_SHADER, fragmentSource);
+    gl.attachShader(program, vertex);
+    gl.attachShader(program, fragment);
+    gl.linkProgram(program);
+    gl.deleteShader(vertex);
+    gl.deleteShader(fragment);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || 'WebGL linking failed.');
+    gl.useProgram(program);
+    this.attributes = ['aPosition', 'aUV', 'aShade'].map(name => gl.getAttribLocation(program, name));
+    for (const location of this.attributes) gl.enableVertexAttribArray(location);
+    this.uniforms = ['uOffset', 'uRight', 'uUp', 'uForward', 'uScale', 'uOutline', 'uFog', 'uHeight', 'uUnderwater']
+      .map(name => gl.getUniformLocation(program, name));
+    const atlas = gl.createTexture();
+    this.outline = gl.createBuffer();
+    if (!atlas || !this.outline) throw new Error('WebGL could not allocate terrain resources.');
+    gl.bindTexture(gl.TEXTURE_2D, atlas);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ATLAS_WIDTH, ATLAS_HEIGHT, 0, gl.RGBA, gl.UNSIGNED_BYTE, buildAtlas());
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.uniform1i(gl.getUniformLocation(program, 'uAtlas'), 0);
+    /** @type {Map<string, RenderChunk>} */
+    this.chunks = new Map();
+    this.triangles = 0;
+    const outline = buildOutline();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.outline);
+    gl.bufferData(gl.ARRAY_BUFFER, outline, gl.STATIC_DRAW);
+    this.outlineCount = outline.length / VERTEX_SIZE;
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+  }
+
+  /** @param {World} world */
+  sync(world) {
+    const { gl } = this;
+    for (const [key, mesh] of this.chunks) {
+      if (world.chunks.get(key) === mesh.terrain) continue;
+      gl.deleteBuffer(mesh.opaque);
+      gl.deleteBuffer(mesh.translucent);
+      this.chunks.delete(key);
+    }
+    if (!world.dirtyMeshes.size) return;
+    const dirty = [...world.dirtyMeshes].map(key => {
+      const chunk = /** @type {Chunk} */ (world.chunks.get(key));
+      const distance = (chunk.cx - world.centerX) ** 2 + (chunk.cz - world.centerZ) ** 2;
+      // Build missing meshes before refreshing existing faces at the same distance.
+      return { key, chunk, priority: distance * 2 + Number(this.chunks.has(key)) };
+    }).sort((a, b) => a.priority - b.priority);
+    for (const { key, chunk } of dirty.slice(0, world.settings.meshBudget)) {
+      const { opaque, translucent } = buildChunkMesh(world, chunk);
+      const mesh = this.chunks.get(key) ?? {
+        terrain: chunk, opaque: null, translucent: null, opaqueCount: 0, translucentCount: 0, depth: 0,
+      };
+      mesh.opaque = this.upload(mesh.opaque, opaque);
+      mesh.translucent = this.upload(mesh.translucent, translucent);
+      mesh.opaqueCount = opaque.length / VERTEX_SIZE;
+      mesh.translucentCount = translucent.length / VERTEX_SIZE;
+      this.chunks.set(key, mesh);
+      world.dirtyMeshes.delete(key);
+    }
+  }
+
+  /** @param {WebGLBuffer|null} buffer @param {Float32Array} vertices */
+  upload(buffer, vertices) {
+    const { gl } = this;
+    if (!vertices.length) {
+      gl.deleteBuffer(buffer);
+      return null;
+    }
+    const handle = buffer ?? gl.createBuffer();
+    if (!handle) throw new Error('WebGL could not allocate a chunk buffer.');
+    gl.bindBuffer(gl.ARRAY_BUFFER, handle);
+    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+    return handle;
+  }
+
+  /** @param {WebGLBuffer} buffer @param {number} mode @param {number} count */
+  draw(buffer, mode, count) {
+    const { gl, attributes } = this;
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.vertexAttribPointer(attributes[0], 3, gl.FLOAT, false, 24, 0);
+    gl.vertexAttribPointer(attributes[1], 2, gl.FLOAT, false, 24, 12);
+    gl.vertexAttribPointer(attributes[2], 1, gl.FLOAT, false, 24, 20);
+    gl.drawArrays(mode, 0, count);
+  }
+
+  /** @param {Player} player @param {Vec3|null} selected @param {number} radius @param {boolean} underwater */
+  render(player, selected, radius, underwater) {
+    const { gl, canvas, uniforms } = this;
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
+    const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    gl.viewport(0, 0, width, height);
+    if (underwater) gl.clearColor(0.20, 0.43, 0.52, 1);
+    else gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    const [offset, right, up, forward, scale, outline, fog, skyHeight, submerged] = uniforms;
+    const sin = Math.sin(player.yaw);
+    const cos = Math.cos(player.yaw);
+    const pitch = Math.sin(player.pitch);
+    const camera = player.eye;
+    const direction = player.direction;
+    const cosPitch = Math.cos(player.pitch);
+    gl.uniform3f(right, cos, 0, sin);
+    gl.uniform3f(up, -sin * pitch, cosPitch, cos * pitch);
+    gl.uniform3fv(forward, direction);
+    const focal = 1 / Math.tan(Math.PI * 0.20);
+    const horizontal = focal * height / width;
+    gl.uniform2f(scale, horizontal, focal);
+    const fogEnd = underwater ? 14 : radius * CHUNK_SIZE;
+    gl.uniform2f(fog, fogEnd * (underwater ? 0.12 : 0.58), fogEnd);
+    gl.uniform1f(skyHeight, height);
+    gl.uniform1i(submerged, Number(underwater));
+    gl.uniform1i(outline, 0);
+    /** @type {RenderChunk[]} */
+    const transparent = [];
+    let vertices = 0;
+    for (const mesh of this.chunks.values()) {
+      const { cx, cz, topY } = mesh.terrain;
+      const x = (cx + 0.5) * CHUNK_SIZE - camera[0];
+      const z = (cz + 0.5) * CHUNK_SIZE - camera[2];
+      const half = CHUNK_SIZE / 2;
+      const nearX = Math.max(0, Math.abs(x) - half);
+      const nearZ = Math.max(0, Math.abs(z) - half);
+      if (nearX * nearX + nearZ * nearZ >= fogEnd * fogEnd) continue;
+      const y = (topY + 1) / 2 - camera[1];
+      const depth = x * direction[0] + y * direction[1] + z * direction[2];
+      const depthExtent = half * (Math.abs(direction[0]) + Math.abs(direction[2])) +
+        (topY + 1) / 2 * Math.abs(direction[1]);
+      const side = x * cos + z * sin;
+      const sideExtent = half * (Math.abs(cos) + Math.abs(sin));
+      if (depth + depthExtent <= 0 || (Math.abs(side) - sideExtent) * horizontal > depth + depthExtent) continue;
+      gl.uniform3f(offset, x - half, -camera[1], z - half);
+      if (mesh.opaque) {
+        this.draw(mesh.opaque, gl.TRIANGLES, mesh.opaqueCount);
+        vertices += mesh.opaqueCount;
+      }
+      if (mesh.translucent) {
+        mesh.depth = x * direction[0] + z * direction[2];
+        transparent.push(mesh);
+      }
+    }
+    transparent.sort(farthestFirst);
+    gl.enable(gl.BLEND);
+    gl.depthMask(false);
+    if (underwater) gl.disable(gl.CULL_FACE);
+    for (const { terrain, translucent, translucentCount } of transparent) {
+      gl.uniform3f(offset, terrain.cx * CHUNK_SIZE - camera[0], -camera[1], terrain.cz * CHUNK_SIZE - camera[2]);
+      if (translucent) this.draw(translucent, gl.TRIANGLES, translucentCount);
+      vertices += translucentCount;
+    }
+    if (underwater) gl.enable(gl.CULL_FACE);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    if (selected && this.outline) {
+      gl.uniform3f(offset, selected[0] - camera[0], selected[1] - camera[1], selected[2] - camera[2]);
+      gl.uniform1i(outline, 1);
+      this.draw(this.outline, gl.LINES, this.outlineCount);
+    }
+    this.triangles = vertices / 3;
+  }
+}
+
+/** @param {{depth:number}} a @param {{depth:number}} b */
+function farthestFirst(a, b) {
+  return b.depth - a.depth;
+}
+

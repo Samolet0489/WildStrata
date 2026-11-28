@@ -1,0 +1,118 @@
+import { HEIGHT } from './world.js';
+import { Block, blocks } from './blocks.js';
+
+/** @typedef {import('./world.js').Vec3} Vec3 */
+/** @typedef {import('./world.js').World} World */
+
+export const EYE = 1.55;
+const BODY_HEIGHT = 1.78;
+const RADIUS = 0.29;
+const EPSILON = 0.00001;
+
+/** @param {Vec3} feet @param {Vec3} cell */
+export function overlapsBlock(feet, cell) {
+  const [x, y, z] = feet;
+  const [bx, by, bz] = cell;
+  return x + RADIUS > bx + EPSILON && x - RADIUS < bx + 1 - EPSILON &&
+    y + BODY_HEIGHT > by + EPSILON && y < by + 1 - EPSILON &&
+    z + RADIUS > bz + EPSILON && z - RADIUS < bz + 1 - EPSILON;
+}
+
+/** @param {World} world @param {Vec3} feet */
+function collides(world, feet) {
+  const [x, y, z] = feet;
+  if (y < 0) return true;
+  for (let iz = Math.floor(z - RADIUS + EPSILON); iz <= Math.floor(z + RADIUS - EPSILON); iz++) {
+    for (let ix = Math.floor(x - RADIUS + EPSILON); ix <= Math.floor(x + RADIUS - EPSILON); ix++) {
+      if (!world.isLoaded(ix, iz)) return true;
+      for (let iy = Math.floor(y); iy <= Math.min(HEIGHT - 1, Math.floor(y + BODY_HEIGHT)); iy++) {
+        if (blocks[world.get(ix, iy, iz)].solid && overlapsBlock(feet, [ix, iy, iz])) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** @param {World} world @param {Vec3} feet @param {number} axis @param {number} amount */
+function moveAxis(world, feet, axis, amount) {
+  if (amount === 0) return true;
+  const original = feet[axis];
+  feet[axis] = original + amount;
+  if (!collides(world, feet)) return true;
+  let low = 0;
+  let high = 1;
+  for (let i = 0; i < 14; i++) {
+    const fraction = (low + high) / 2;
+    feet[axis] = original + amount * fraction;
+    if (collides(world, feet)) high = fraction;
+    else low = fraction;
+  }
+  feet[axis] = original + amount * low;
+  return false;
+}
+
+export class Player {
+  /** @type {Vec3} */
+  feet;
+  yaw = Math.PI;
+  pitch = -0.18;
+  grounded = false;
+  velocityY = 0;
+
+  /** @param {World} world */
+  constructor(world) {
+    this.feet = world.terrain.spawn();
+  }
+
+  /** @param {number} dx @param {number} dy */
+  look(dx, dy) {
+    this.yaw = (this.yaw + dx * 0.0024) % (Math.PI * 2);
+    this.pitch = Math.max(-1.54, Math.min(1.54, this.pitch - dy * 0.0024));
+  }
+
+  /** @returns {Vec3} */
+  get direction() {
+    return [Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch)];
+  }
+
+  /** @returns {Vec3} */
+  get eye() {
+    return [this.feet[0], this.feet[1] + EYE, this.feet[2]];
+  }
+
+  /** Advance by one fixed step.
+   * @param {World} world @param {ReadonlySet<string>} keys @param {number} dt @param {boolean} jump */
+  step(world, keys, dt, jump) {
+    const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
+    const right = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
+    const swimming = world.get(Math.floor(this.feet[0]), Math.floor(this.feet[1] + 0.15), Math.floor(this.feet[2])) === Block.WATER;
+    const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
+    const speed = (swimming ? (sprint ? 3.9 : 2.9) : (sprint ? 6.1 : 4.1)) * dt /
+      (Math.hypot(forward, right) || 1);
+    const sin = Math.sin(this.yaw);
+    const cos = Math.cos(this.yaw);
+    moveAxis(world, this.feet, 0, speed * (forward * sin + right * cos));
+    moveAxis(world, this.feet, 2, speed * (-forward * cos + right * sin));
+    if (swimming) {
+      // A surface stroke clears a one-block shoreline. Releasing Space lets the player dive.
+      const rise = jump || keys.has('Space');
+      this.velocityY = rise ? 6.2 : Math.max(-2.4, this.velocityY - 14 * dt);
+    } else {
+      if (jump && this.grounded) this.velocityY = 7.2;
+      this.velocityY = Math.max(-21, this.velocityY - 20 * dt);
+    }
+    const moved = moveAxis(world, this.feet, 1, this.velocityY * dt);
+    this.grounded = !moved && this.velocityY < 0;
+    if (!moved) this.velocityY = 0;
+  }
+}
+
+/** @param {World} world @param {Player} player @param {ReturnType<typeof import('./world.js').pickBlock>} hit @param {number} material */
+export function editBlock(world, player, hit, material) {
+  if (!hit || world.get(...hit.cell) !== hit.material) return false;
+  if (material === Block.AIR) return hit.cell[1] > 0 && world.set(...hit.cell, Block.AIR);
+  const cell = hit.previous;
+  if (!cell || overlapsBlock(player.feet, cell)) return false;
+  const previous = world.get(...cell);
+  return (previous === Block.AIR || previous === Block.WATER) && world.set(...cell, material);
+}
