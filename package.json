@@ -10,8 +10,9 @@
     "build:desktop": "pnpm build && tsc -p tsconfig.desktop.json",
     "dev:desktop": "pnpm build:desktop && electron .",
     "dist:win": "pnpm build:desktop && electron-builder --win --x64 --publish never",
+    "dist:win:msi": "pnpm build:desktop && electron-builder --win msi portable --x64 --publish never",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.desktop.json --noEmit",
-    "test": "vitest run"
+    "test": "vitest run --dir test"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",

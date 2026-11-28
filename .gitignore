@@ -3,6 +3,9 @@ dist/
 dist-electron/
 release/
 coverage/
+/worlds/
+/deleted-worlds/
+/settings.json
 .env
 .env.*
 !.env.example

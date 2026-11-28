@@ -20,4 +20,6 @@ nsis:
   oneClick: false
 portable:
   artifactName: WildStrata-Portable-${version}.${ext}
+msi:
+  artifactName: WildStrata-Setup-${version}.${ext}
 publish: null

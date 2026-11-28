@@ -69,15 +69,65 @@ The Iteration 2 CPU baseline rebuilt all nine chunks at a median of 11.6 ms and 
 
 The streaming run peaked at 99 retained chunks, 180 buffer handles, and 13.8 MB of submitted mesh data tracked by a WebGL test double. It retained zero edit records. Chunk-local arrays avoid world lookups in the mesher, same-material water interiors are culled, and the renderer filters draws by approximate frustum and fog range. Chunk-count budgets and dirty-set deduplication bound work, but tall chunks with exposed walls can still produce CPU spikes. Browser profiling is needed to attribute remaining spikes and evaluate a desktop FPS target.
 
-### Open verification before Iteration 4
+### Runtime checks carried into Iteration 4
 
-Run the manual browser checks in the README. Confirm native pointer lock, F3 metrics, screenshots across all four biomes, waterfront blending and seam visibility, and collect frame timing and memory during steady exploration. Chunk-sorted transparent faces can show blending artifacts. The world uses in-memory edits for the life of the tab.
+The original Edge production preview subsequently reached gameplay at seed 6138 and radius four. The fallback input mode, material selection, pause, and F3 worked. The legacy preview requested an absent favicon once. Automated coverage includes the four biomes, water, seams and chunk eviction. The desktop checks below cover the carried-forward engine. Extended browser memory profiling and visual inspection of every biome remain open.
 
-## Iteration 4 · WildStrata desktop release
+## Iteration 4 · WildStrata v0.1.0 desktop release
 
-Target version 0.1.0. The existing WebGL engine and terrain format are the release baseline.
+The release preserves the Iteration 3 generator as terrain version 1. The Electron shell, atomic local storage, game interface, and atmosphere are implemented. Release evidence is scoped to Windows x64 and the test machine.
 
-- 4A — Run the existing game in a sandboxed Electron window and produce Windows x64 artifacts.
-- 4B — Persist versioned world snapshots and settings in application data with backup and recovery.
-- 4C — Add world management, pause and settings screens, and WildStrata branding.
-- 4D — Add day/night and sound, measure runtime behavior, and verify and document the release.
+| Acceptance criterion | Result |
+| --- | --- |
+| WildStrata identity and version | Pass. The game, package metadata, local imagery, icon, and desktop window use WildStrata branding. |
+| Standalone desktop launch | Pass for a direct final portable smoke test that entered a world and saved on quit. Local Windows Application Control blocked later portable launches and the exact final unpacked executable. The preceding unpacked candidate and the final code running in Electron both passed the full restart scenario. |
+| Production independence from a browser, Node installation, and development server | Pass. The package embeds Electron and loads the game from its own application protocol. Production resource inspection showed only bundled URLs. |
+| Essential offline play | Pass with renderer offline emulation during gameplay and saves. Physical network disconnection was not tested. |
+| Windows installer or portable executable | Pass. Produced the final MSI installer, portable executable and unpacked game. |
+| Fullscreen and windowed modes | Pass. The desktop test toggled fullscreen, checked viewport size, and returned to windowed mode. |
+| Procedural terrain generation | Pass. Seed and terrain version were preserved on load. Original deterministic tests pass. |
+| Chunk streaming | Pass. Movement crossed from chunk 0/−1 to −1/0 and drained the pending queues. Budget and unload tests pass. |
+| Block placement and destruction | Pass. The packaged test used Q and E and wrote both air and brick differences to disk. |
+| Player movement and collision | Pass. The packaged scenario moved across signed seams and into water. Fixed-step movement, jump, blocked placement and unloaded collision tests pass. |
+| Existing biomes, trees, and water | Pass for automated biome, tree and swimming tests. The game capture shows coastline, trees and rocky slopes. |
+| Existing hotbar behavior | Pass. Digit selection and restored brick selection were checked in the packaged scenario. Wheel wrapping and pick-block are covered in tests. |
+| Multiple independent worlds | Pass. Two worlds were created and checked for separate edits. |
+| World saves and loads | Pass. Manual save, save to menu, and save on quit ran in the packaged scenario. |
+| Edits survive full restart | Pass. The placed brick and removed terrain were present in the original world snapshot after restart. |
+| Player state restoration | Pass. Player position, orientation, inventory and selected slot persisted across restart. |
+| Autosave | Pass. The packaged run wrote a newer clock value at the configured 10-second interval. |
+| Save failure surfaced and recoverable | Pass. An attempted write to a blocked path left the game paused with a visible error. A subsequent save succeeded after restoring the path. |
+| Deletion confirmation | Pass. Cancel preserved both worlds. Confirm removed the selected world from the active list. |
+| Persistent settings | Pass. Render distance, mute, and autosave interval were changed. The first two were read back after restarting. |
+| Main menu | Pass. The package showed the original terrain backdrop and opened the create, play and settings flows. |
+| World selection | Pass. Created worlds were listed and the original world reopened after restart. Rename is covered in storage tests. |
+| Pause menu | Pass. Escape, resume, save, return to menu and quit were exercised. Focus loss paused the desktop test session. |
+| World switching and resource release | Pass for tracked WebGL buffers and shader programs, both of which returned to zero after both exits. GPU-driver memory and long-session heap retention were not profiled. |
+| Day and night cycle and clock persistence | Pass. Runtime time advanced while playing, remained unchanged across paused saves, and was restored. Automated checks cover wrapping, twilight and nighttime light levels. |
+| Basic sound effects | Pass for synthesis and instance generation in the packaged session. Physical audio output was not independently measured. |
+| Consistent visual presentation | Pass for inspected main menu, HUD and original terrain captures. |
+| Recurring runtime errors | Pass within the unpacked end-to-end run. No renderer errors were captured. |
+| Automated tests | Pass. 36 tests include all 25 original tests. |
+| Type checking | Pass for renderer and desktop sources. |
+| Production build | Pass for Vite and the compiled Electron main and preload. |
+| Production browser preview | Pass in Edge. Created and entered a world, moved across a seam, changed slots, paused, and saved to browser storage. The fallback controls worked and no renderer errors were captured. |
+| Desktop packaging | Pass for MSI and portable packaging with the local configuration. The standard NSIS setup executable is blocked by this host's policy. |
+| Repository documentation | Pass. README, instructions, changelog, attribution and CI use the new project identity. |
+| Existing Git history | Pass. Work is on `feature/desktop-release` descending from Iteration 3 commit `ee4dd8a`. |
+
+### Performance on the test machine
+
+The Edge Iteration 3 production preview at seed 6138 and radius four reported 60 FPS and 16.7 ms mean frame time at spawn, with 81 loaded chunks. The packaged WildStrata run on the same AMD Radeon 680M using ANGLE/D3D11 also reported 60 FPS and 16.7 ms mean at spawn and during a short coastward trip. Observed half-second samples reached 16.8–17.3 ms maximum in the packaged run and up to 17.5 ms in the baseline. These are display-refresh-limited samples at comparable seed and radius. The windows had different drawable sizes, and the numbers do not establish an uncapped throughput comparison.
+
+The packaged route reached 99 loaded chunks with empty generation and mesh queues. Renderer JavaScript heap samples at spawn ranged from about 12 to 24 MB across unpacked runs and exclude Electron's other processes and GPU allocations. A repeat unpacked launch reached the menu in 0.47–0.60 seconds on the test machine. The first launch during packaging took about 18.7 seconds. A cold launch of the final self-extracting portable executable reached the menu in 29.87 seconds. Forty warmed filesystem saves with three sparse edits took 9.56 ms median and 12.34 ms at the 95th percentile, including backup and primary replacement. Total process memory, sustained exploration, and other graphics adapters were not benchmarked.
+
+### Packaging verification
+
+- `pnpm dist:win` produced both NSIS and portable artifacts for the initial desktop milestone. On the final build, local Windows Application Control blocked Electron Builder's generated NSIS helper. The final artifacts use the portable target and the MSI alternative.
+- WiX ICE validation could not run under this machine's Windows policy. The local build uses `-sval` to compile the MSI. The standard MSI command and CI leave ICE validation enabled. Windows Installer opened the final MSI database and reported WildStrata 0.1.0 with three embedded cabinets.
+- The unsigned MSI is 121.85 MiB. The unsigned portable executable is 106.26 MiB. The unpacked executable is 238.82 MiB, with 358.32 MiB in its full directory.
+- The Windows Code Integrity log recorded signing-policy blocks on subsequent portable launches and on the final unpacked executable. Installer execution and CI remain unverified. Manual testing on a clean Windows machine is pending before release.
+
+### Next iteration proposal
+
+After the 0.1.0 manual release review, prioritize a signed Windows build and long-session profiling on multiple GPUs. Preserve terrain v1 compatibility and add in-game backup management before changing world generation.
