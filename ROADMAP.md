@@ -275,6 +275,39 @@ The first night of the play-test killed the player within ten seconds: six gloam
 
 The preview checks used drag mode with dispatched keyboard and pointer events in the built-in browser pane, at 60 FPS, in the 5F test world, which was given torches, charcoal, armor and a copper pick, and set to night, by editing its browser save. The synthetic pointer events caused `setPointerCapture` errors from the test script; the game logged no errors of its own. Not exercised in play: smelting charcoal, a torch falling when its block is mined, dug tunnels, armor breaking, a gloamer in a tunnel, the packaged and launcher builds, and native pointer lock. Light is per face, without smoothing, and a placed torch takes up to a few frames to light neighboring chunks. Torches stand only on top of blocks. Gloamers find no path around obstacles, and they wait at a ledge they will not drop from.
 
+### Milestone 5H · Stabilization and the v0.2.0 release
+
+Implemented on `feature/survival-foundation`. Milestone 5G was verified again before 5H began: its 132 tests, both type checks, and the production and desktop builds passed at commit `2e633bf`. No game content, block or item IDs, terrain version or save format changed in this milestone.
+
+| Acceptance criterion | Result |
+| --- | --- |
+| The game, the F3 overlay, the menu footer, package metadata and the installer names read 0.2.0 from one source. | Pass. `package.json` holds the version. Vite passes it to the menu footer and the F3 overlay, and Electron Builder named the files `WildStrata-Setup-0.2.0.msi` and `WildStrata-Portable-0.2.0.exe`. The MSI database reports WildStrata 0.2.0.0. The preview and all three builds showed v0.2.0. |
+| The MSI, portable and unpacked Windows builds are produced. Each is launched where Windows allows it, and blocks by Windows policy are recorded. | Pass for the portable and unpacked builds, which were played. The MSI was built and its database read, but it was not installed. Smart App Control was off on the test PC during this milestone, and the Code Integrity log recorded no blocks. |
+| The Edge-window launcher plays a Survival world from files: create, play, save, quit, and reopen, with a version 6 or earlier world from files upgraded to version 7. | Pass. The unpacked build, the portable build, and the launcher's own server with its Edge app-window arguments each passed the same scenario in a fresh data folder. A version 1 world saved by the 0.1.0 package opened as Creative and was written as version 7 with empty armor and a backup. A new Survival world was created, three dirt were mined with the held mouse button, and Quit Game saved and closed the game with exit code 0, or closed the Edge window and stopped the launcher server. After a restart the world reopened with its dirt. No renderer errors were logged. |
+| Features not yet exercised in play are checked: smelting charcoal, a torch dropping when its block is mined, a dug tunnel growing dark, armor breaking, a gloamer in a tunnel, the crouch ledge guard, and Toggle sprint. Faults found are fixed with tests. | Pass in the preview. Two logs became two charcoal in 20 seconds over planks. Mining a furnace with a torch on top returned the furnace, its eight charcoal and the torch, and block light at the spot fell from 11 to 0. A shaft and a stepped tunnel fell to sky light 0 thirteen blocks from the shaft, which matched the same tunnel lit in Node. A helm with one hit left broke on a gloamer strike with the notice "Your copper helm broke.", and armor fell from 7 to 5 points. In daylight a gloamer spawned in a dark room carved under the surface, after a few minutes at the expected chance of about 4% an attempt. Crouching forward for 2.5 seconds stopped at the edge of a shaft. With Toggle sprint on, one Ctrl press sprinted forward 2.7 blocks in the time a walk covered 2.0, and a second press walked again. The one fault found was the furnace screen, which did not list charcoal as fuel. |
+| Performance with lighting is measured: frame rate in play, chunk generation and meshing time, and heap, at radius 4 and 8, against the earlier figures. | Pass. See below. |
+| README, roadmap, changelog and the 0.2.0 release notes describe Iteration 5. Tests, type checking, and production and desktop builds pass. | Pass. The changelog collects Iteration 5 under 0.2.0. 132 tests, both type checks, the Vite build and the Electron main and preload compile pass. |
+
+### Performance with lighting
+
+The packaged unpacked build on the AMD Radeon 680M test machine held 60 FPS at radius 4 and 8, entering a world, standing, and sprinting with jumps about 100 blocks across new terrain. The slowest half-second samples were 17.7 ms at radius 4 and 18.1 ms at radius 8, against 16.8–17.3 ms in the 0.1.0 package. The radius 8 world loaded all 289 chunks within about four seconds of entry, and peaked at 322 while sprinting. The renderer JavaScript heap ranged from 16 to 20 MB at radius 4 and from 31 to 39 MB at radius 8, against 12–24 MB at radius 4 for 0.1.0.
+
+The Iteration 5 CPU benchmark, rerun with lighting in Node.js 26, gave these chunk-work times per frame with work, against the 5A figures without lighting:
+
+| Radius | Frames with chunk work | CPU median / p95 / max | 5A median / p95 / max | Peak chunks | Peak buffer handles / submitted data |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2 | 1,309 | 3.77 / 5.73 / 30.41 ms | 3.50 / 8.75 / 28.46 ms | 34 | 53 / 6.41 MB |
+| 4 | 1,815 | 3.66 / 5.56 / 11.28 ms | 3.10 / 5.93 / 23.36 ms | 98 | 145 / 12.42 MB |
+| 8 | 2,100 | 3.58 / 5.38 / 13.15 ms | 2.46 / 4.89 / 18.78 ms | 313 | 454 / 31.07 MB |
+
+Lighting adds about 0.3–1.1 ms to the median frame with chunk work, and the vertex data is the same size, because light is packed into the existing vertex value. Forty warm desktop-store saves took 7.79 ms median and 9.43 ms at the 95th percentile.
+
+### Verification notes
+
+The packaged and launcher runs were driven through the Chrome DevTools protocol with dispatched input and focus emulation. The game pauses when its window loses focus, which other windows on the test PC caused in early runs, and F3 is a saved setting, so the overlay must be checked before toggling it. The preview checks edited the 5F test world in browser storage to set the time, the inventory, worn armor and positions, and carved the dark room as sparse edits. Moving the player by script once caused a fall knock-out, which was a test artifact. A benchmark cleanup also removed an older ignored `release/qa/iteration5-save-*` folder from 5A.
+
+Not verified: installing the MSI, a clean Windows machine, Smart App Control on, native pointer lock, physical audio, other graphics adapters, and long sessions. The gloamer underground was seen spawning but not fought. The portable build reached the menu 14 seconds after a cold start.
+
 ### Next milestone proposal
 
-Proposed after 5G is complete.
+Proposed after the 0.2.0 release review. Candidates are terrain v2 with caves and ore veins, which would give light, torches and gloamers a natural place underground and must keep v1 worlds unchanged; wall torches and smoother light; and gloamer pathfinding with a reward for defeating one.

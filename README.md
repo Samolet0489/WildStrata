@@ -10,7 +10,7 @@ WildStrata is an independent first-person voxel sandbox for Windows. Explore see
 
 ## Play on Windows
 
-Open `WildStrata-Setup-0.1.0.msi` to install, or run `WildStrata-Portable-0.1.0.exe` directly. You can also run `WildStrata.exe` from the entire unpacked build directory. The desktop game bundles Electron and all runtime assets. It runs offline, independently of Node.js, a browser, and a local server.
+Open `WildStrata-Setup-0.2.0.msi` to install, or run `WildStrata-Portable-0.2.0.exe` directly. You can also run `WildStrata.exe` from the entire unpacked build directory. The desktop game bundles Electron and all runtime assets. It runs offline, independently of Node.js, a browser, and a local server.
 
 These builds are unsigned. Windows may show a SmartScreen or unsigned publisher warning, and managed Windows devices may block them. Windows 11 Smart App Control blocks them outright, with no option to run them anyway. On such a PC, use the launcher below. The portable executable extracts its files before opening the game.
 
@@ -165,7 +165,7 @@ pnpm dist:win
 pnpm dist:win:msi
 ```
 
-`pnpm dev:desktop` builds the renderer and compiles the Electron main and preload scripts before launching. `pnpm dist:win` targets an NSIS setup executable and a portable executable. `pnpm dist:win:msi` builds a Windows Installer package and the portable executable. Both commands write unsigned x64 builds under `release/`. The developer machine needs internet access for the first dependency and packaging tool downloads. For a future release, update version metadata in `package.json`, the menu, diagnostics, and changelog, then run the verification commands and package again. The CI workflow tests and packages on Windows without publishing.
+`pnpm dev:desktop` builds the renderer and compiles the Electron main and preload scripts before launching. `pnpm dist:win` targets an NSIS setup executable and a portable executable. `pnpm dist:win:msi` builds a Windows Installer package and the portable executable. Both commands write unsigned x64 builds under `release/`. The developer machine needs internet access for the first dependency and packaging tool downloads. For a future release, change the version in `package.json`, which Vite passes to the menu and the F3 overlay as `__APP_VERSION__` and Electron Builder uses for the installer names, add a changelog section, then run the verification commands and package again. The CI workflow tests and packages on Windows without publishing.
 
 Use the alternate configuration to compile locally if Windows policy prevents WiX from running ICE validation.
 

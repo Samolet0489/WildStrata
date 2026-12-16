@@ -1044,7 +1044,7 @@ function startSession(snapshot, settings, callbacks) {
     fps.textContent = Math.round(1000 / mean) + ' FPS';
     if (settings.debug) {
       debug.textContent = [
-        'WildStrata v0.1.0 · ' + snapshot.info.name,
+        'WildStrata v' + __APP_VERSION__ + ' · ' + snapshot.info.name,
         fps.textContent + ' · ' + mean.toFixed(1) + ' ms avg · ' + slowest.toFixed(1) + ' ms max',
         'XYZ ' + x.toFixed(2) + ' / ' + y.toFixed(2) + ' / ' + z.toFixed(2) + ' · Facing ' +
           player.yaw.toFixed(2) + ' / ' + player.pitch.toFixed(2),
@@ -1110,4 +1110,5 @@ function startSession(snapshot, settings, callbacks) {
   };
 }
 
+element('version').textContent = 'v' + __APP_VERSION__;
 runApp(startSession);

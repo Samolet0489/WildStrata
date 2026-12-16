@@ -7,5 +7,5 @@
     "module": "NodeNext",
     "lib": ["ES2022", "DOM"]
   },
-  "include": ["src/**/*.js"]
+  "include": ["src/**/*.js", "src/env.d.ts"]
 }
