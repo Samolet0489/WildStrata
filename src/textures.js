@@ -97,6 +97,34 @@ const patterns = {
   },
 };
 
+/** Grow deterministic crack paths from the tile center. Each later stage extends the earlier paths. */
+function crackMasks(stages = 4) {
+  /** @type {Set<number>[]} */
+  const masks = [];
+  const walkers = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1]].map(([dx, dy]) => ({ x: 7, y: 8, dx, dy }));
+  const reached = new Set();
+  for (let stage = 0; stage < stages; stage++) {
+    for (let move = 0; move < 3 + stage; move++) {
+      walkers.forEach((walker, index) => {
+        if (stage < 1 && index > 3) return;
+        const turn = grain(walker.x * 3 + index, walker.y + stage * 5) % 5;
+        const x = walker.x + walker.dx + (turn === 0 ? walker.dy : 0);
+        const y = walker.y + walker.dy + (turn === 1 ? walker.dx : 0);
+        if (x < 0 || y < 0 || x >= TILE_SIZE || y >= TILE_SIZE) return;
+        walker.x = x;
+        walker.y = y;
+        reached.add(x + y * TILE_SIZE);
+      });
+    }
+    masks.push(new Set(reached));
+  }
+  return masks;
+}
+
+crackMasks().forEach((mask, stage) => {
+  patterns['crack' + stage] = (x, y) => mask.has(x + y * TILE_SIZE) ? [28, 25, 22, 215] : [0, 0, 0, 0];
+});
+
 const names = Object.keys(patterns);
 export const ATLAS_WIDTH = COLUMNS * STRIDE;
 export const ATLAS_HEIGHT = Math.ceil(names.length / COLUMNS) * STRIDE;

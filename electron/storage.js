@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, open, readFile, readdir, rename, unlink } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
-import { between, initialSnapshot, InvalidSave, IncompatibleSave, record, validateId, validateName, validateSeed, validateSnapshot } from '../src/save-format.js';
+import { between, initialSnapshot, InvalidSave, IncompatibleSave, record, validateId, validateMode, validateName, validateSeed, validateSnapshot } from '../src/save-format.js';
 import { preferences } from '../src/preferences.js';
 
 /** @typedef {import('../src/save-format.js').Snapshot} Snapshot */
@@ -76,12 +76,12 @@ export class WorldStore {
 
   /** @param {unknown} value */
   async create(value) {
-    const { name, seed, dayMinutes = 20 } = record(value);
+    const { name, seed, dayMinutes = 20, mode = 'survival' } = record(value);
     if (!between(dayMinutes, 1, 120)) throw new InvalidSave('Day length must be 1–120 minutes.');
     const id = randomUUID();
     const snapshot = initialSnapshot({
       id, name: validateName(name), seed: validateSeed(seed), createdAt: new Date().toISOString(), lastPlayedAt: null,
-    }, dayMinutes);
+    }, dayMinutes, validateMode(mode));
     await check(this.worlds, true);
     const path = join(this.worlds, id);
     await mkdir(path);
@@ -114,7 +114,7 @@ export class WorldStore {
       try { validateId(directory.name); } catch { continue; }
       try {
         const { snapshot, recovered } = await this.load(directory.name);
-        worlds.push({ info: snapshot.info, recovered });
+        worlds.push({ info: snapshot.info, mode: snapshot.mode, recovered });
       } catch (error) {
         worlds.push({ id: directory.name, error: storageMessage(error) });
       }
@@ -134,7 +134,8 @@ export class WorldStore {
         lastPlayedAt: new Date(Math.max(Date.now(), Date.parse(previous.info.lastPlayedAt ?? previous.info.createdAt))).toISOString(),
       },
     };
-    if (incoming.info.seed !== previous.info.seed || incoming.info.createdAt !== previous.info.createdAt) {
+    if (incoming.info.seed !== previous.info.seed || incoming.info.createdAt !== previous.info.createdAt ||
+        incoming.mode !== previous.mode) {
       throw new InvalidSave('World identity cannot change during a save.');
     }
     if (!recovered) await atomicWrite(backup, previous);

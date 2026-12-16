@@ -88,6 +88,25 @@ kbd { border: 1px solid var(--border); padding: 2px 5px; }
 [data-view=playing] .top { height: 62px; border: 0; }
 .debug { position: absolute; top: 72px; left: 5vw; margin: 0; padding: 8px 12px; max-width: 90vw; background: #17201cea; white-space: pre-wrap; pointer-events: none; }
 .drag-look #field { cursor: grab; touch-action: none; }
+.hint { font-size: 0.85rem; margin: -2px 0 8px !important; }
+
+.slot b { position: absolute; inset: auto 3px 1px auto; font: 700 0.72rem/1.2 Consolas, monospace; text-shadow: 0 1px 2px #0d130f, 0 0 2px #0d130f; }
+.vitals { display: grid; justify-items: start; gap: 3px; margin-bottom: 6px; }
+.meter { display: flex; gap: 2px; }
+.meter i { display: block; width: 13px; height: 12px; }
+.hearts i { background: #3a1f1f; clip-path: polygon(50% 100%, 0 45%, 0 20%, 20% 0, 50% 18%, 80% 0, 100% 20%, 100% 45%); }
+.hearts i.full { background: #d6493f; }
+.hearts i.half { background: linear-gradient(90deg, #d6493f 50%, #3a1f1f 50%); }
+.air i { border-radius: 50%; width: 11px; height: 11px; border: 2px solid #9fd6e6; }
+.air i.empty { border-color: #9fd6e630; }
+.hurt { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, #b1231cb0); }
+.hurt.flash { animation: hurt 420ms ease-out; }
+@keyframes hurt { from { opacity: 1; } to { opacity: 0; } }
+
+.inventory-panel { width: min(100%, 560px); }
+.inventory-grid { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; }
+.inventory-grid .slot { width: 100%; }
+.hotbar-row { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
 .drag-look #field:active { cursor: grabbing; }
 
 @media (max-width: 660px) {
@@ -101,4 +120,5 @@ kbd { border: 1px solid var(--border); padding: 2px 5px; }
 }
 @media (prefers-reduced-motion: reduce) {
   button { transition: none; }
+  .hurt.flash { animation-duration: 1ms; }
 }

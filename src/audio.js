@@ -6,6 +6,9 @@ const effects = {
   break: { frequency: 380, end: 78, noise: 0.72, time: 0.16, gain: 0.17, interval: 0.065 },
   place: { frequency: 205, end: 68, noise: 0.34, time: 0.11, gain: 0.17, interval: 0.065 },
   water: { frequency: 540, end: 109, noise: 0.38, time: 0.19, gain: 0.12, interval: 0.24 },
+  dig: { frequency: 260, end: 120, noise: 0.8, time: 0.07, gain: 0.09, interval: 0.22 },
+  hurt: { frequency: 310, end: 140, noise: 0.25, time: 0.22, gain: 0.2, interval: 0.3 },
+  pickup: { frequency: 620, end: 900, noise: 0.05, time: 0.07, gain: 0.08, interval: 0.06 },
 };
 
 /** @typedef {keyof typeof effects} Effect */

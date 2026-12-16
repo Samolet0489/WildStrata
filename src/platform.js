@@ -1,4 +1,4 @@
-import { between, initialSnapshot, record, validateId, validateName, validateSeed, validateSnapshot } from './save-format.js';
+import { between, initialSnapshot, record, validateId, validateMode, validateName, validateSeed, validateSnapshot } from './save-format.js';
 import { preferences } from './preferences.js';
 
 /** @typedef {import('./save-format.js').Snapshot} Snapshot */
@@ -6,7 +6,7 @@ import { preferences } from './preferences.js';
 /** @typedef {import('./preferences.js').Preferences} Preferences */
 /** @typedef {{
  * list():Promise<WorldListing[]>,
- * create(value:{name:string,seed:number,dayMinutes:number}):Promise<Snapshot>,
+ * create(value:{name:string,seed:number,dayMinutes:number,mode:import('./inventory.js').GameMode}):Promise<Snapshot>,
  * load(id:string):Promise<{snapshot:Snapshot,recovered:boolean}>,
  * save(id:string,snapshot:Snapshot):Promise<Snapshot['info']>,
  * rename(id:string,name:string):Promise<void>,
@@ -40,7 +40,10 @@ const browser = {
     for (const key of Object.keys(localStorage)) {
       if (!key.startsWith(prefix)) continue;
       const id = key.slice(prefix.length);
-      try { rows.push({ info: readWorld(id).info, recovered: false }); }
+      try {
+        const { info, mode } = readWorld(id);
+        rows.push({ info, mode, recovered: false });
+      }
       catch { rows.push({ id, error: 'This browser world could not be read.' }); }
     }
     /** @param {WorldListing} row */
@@ -48,12 +51,12 @@ const browser = {
     return rows.sort((a, b) => date(b).localeCompare(date(a)));
   },
   async create(value) {
-    const { name, seed, dayMinutes } = record(value);
+    const { name, seed, dayMinutes, mode } = record(value);
     if (!between(dayMinutes, 1, 120)) throw new Error('Day length must be 1–120 minutes.');
     const snapshot = initialSnapshot({
       id: crypto.randomUUID(), name: validateName(name), seed: validateSeed(seed),
       createdAt: new Date().toISOString(), lastPlayedAt: null,
-    }, dayMinutes);
+    }, dayMinutes, validateMode(mode));
     localStorage.setItem(prefix + snapshot.info.id, JSON.stringify(snapshot));
     return snapshot;
   },
@@ -62,7 +65,11 @@ const browser = {
     const previous = readWorld(id);
     const timestamp = Math.max(Date.now(), Date.parse(previous.info.lastPlayedAt ?? previous.info.createdAt));
     const info = { ...previous.info, lastPlayedAt: new Date(timestamp).toISOString() };
-    localStorage.setItem(prefix + id, JSON.stringify({ ...validateSnapshot(value, id), info }));
+    const incoming = validateSnapshot(value, id);
+    if (incoming.info.seed !== previous.info.seed || incoming.mode !== previous.mode) {
+      throw new Error('World identity cannot change during a save.');
+    }
+    localStorage.setItem(prefix + id, JSON.stringify({ ...incoming, info }));
     return info;
   },
   async rename(id, name) {

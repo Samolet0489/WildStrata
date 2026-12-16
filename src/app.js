@@ -108,7 +108,12 @@ export function runApp(startSession) {
         },
         play() { show('playing'); },
         pause() {
-          if (state.view === 'playing' || state.view === 'loading') show('paused');
+          if (state.view === 'playing' || state.view === 'loading' || state.view === 'inventory') show('paused');
+        },
+        inventory() { show('inventory'); },
+        died(cause) {
+          element('death-cause').textContent = cause + ' You will return to the world spawn with your inventory.';
+          show('dead');
         },
         message(text) { message(text, text === 'World saved.'); },
         debug(visible) { void updateSettings({ ...settings, debug: visible }).catch(errorMessage); },
@@ -164,7 +169,7 @@ export function runApp(startSession) {
         if ('info' in row) {
           const { id, name, seed, createdAt, lastPlayedAt } = row.info;
           title.textContent = name;
-          details.textContent = 'Seed ' + seed + ' · Created ' + date.format(new Date(createdAt)) +
+          details.textContent = (row.mode === 'creative' ? 'Creative' : 'Survival') + ' · Seed ' + seed + ' · Created ' + date.format(new Date(createdAt)) +
             ' · Last played ' + (lastPlayedAt ? date.format(new Date(lastPlayedAt)) : '—') +
             (row.recovered ? ' · Backup available' : '');
           const play = button('play-world-' + index, 'Play', () => perform(() => load(id)));
@@ -295,6 +300,9 @@ export function runApp(startSession) {
   on('resume', () => session?.resume());
   on('save', () => perform(() => save(false)));
   on('save-quit', () => perform(() => save(true)));
+  on('dead-save-quit', () => perform(() => save(true)));
+  on('respawn', () => session?.resume());
+  on('inventory-done', () => session?.resume());
   on('pause-exit', () => { void platform.exit().catch(errorMessage); });
   on('exit', () => { void platform.exit().catch(errorMessage); });
   on('dialog-cancel', () => dialog.close());
@@ -313,6 +321,7 @@ export function runApp(startSession) {
         const snapshot = await platform.create({
           name: String(form.get('name')), seed: seed ? validateSeed(Number(seed)) : crypto.getRandomValues(random)[0],
           dayMinutes: Number(form.get('day')),
+          mode: form.get('mode') === 'creative' ? 'creative' : 'survival',
         });
         open(snapshot);
       } catch (error) {
@@ -333,6 +342,11 @@ export function runApp(startSession) {
       else await platform.rename(id, name);
       await worlds();
     });
+  });
+  creation.addEventListener('change', () => {
+    element('mode-description').textContent = new FormData(creation).get('mode') === 'creative'
+      ? 'Build with unlimited materials. Blocks break instantly and nothing can harm you.'
+      : 'Gather materials by mining, and watch your health and air.';
   });
   settingsForm.addEventListener('submit', event => event.preventDefault());
   settingsForm.addEventListener('change', event => {

@@ -20,3 +20,14 @@ export const streamingDefaults = Object.freeze({
   generationBudget: 1,
   meshBudget: 2,
 });
+
+/** Survival balance. Health is in half hearts, and air is in seconds below the surface. */
+export const survivalDefaults = Object.freeze({
+  maxHealth: 20,
+  maxAir: 10,
+  safeFall: 3,
+  drownInterval: 1,
+  drownDamage: 2,
+  regenInterval: 4,
+  airRefill: 4,
+});

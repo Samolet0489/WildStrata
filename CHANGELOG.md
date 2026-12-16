@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased · Milestone 5B
+
+- Added Survival and Creative game modes, chosen when a world is created. Survival is the default for new worlds.
+- Added a 36-slot inventory with stacks of 64, a hotbar and backpack screen (I), stack counts, and block consumption on placement.
+- Added timed mining with per-material hardness, an original four-stage crack overlay, and drops collected into the inventory.
+- Added health, fall damage, an air meter, drowning, natural recovery, a damage flash, and a death screen that respawns the player at the world spawn.
+- Added a Creative material palette for choosing hotbar blocks.
+- Moved saves to format version 2 with game mode, inventory stacks, health and air. Version 1 worlds open as Creative and keep their edits and hotbar.
+
 ## Unreleased · Iteration 5A
 
 - Restored gameplay after a recoverable WebGL context interruption by rebuilding meshes within the existing per-frame budget.

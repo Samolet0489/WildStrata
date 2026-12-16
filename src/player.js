@@ -71,10 +71,15 @@ export class Player {
   respawnOutOfBounds() {
     const [x, y, z] = this.feet;
     if (Math.abs(x) <= MAX_POSITION && y >= 0 && y <= HEIGHT + 10 && Math.abs(z) <= MAX_POSITION) return false;
+    this.respawn();
+    return true;
+  }
+
+  /** Return to the deterministic world spawn. */
+  respawn() {
     this.feet = [...this.spawn];
     this.velocityY = 0;
     this.grounded = false;
-    return true;
   }
 
   /** @param {World} world */

@@ -2,7 +2,7 @@ import { test } from 'vitest';
 import assert from 'node:assert/strict';
 import { HEIGHT, REACH, World, affectedChunks, pickBlock } from '../src/world.js';
 import { Block, blocks, getBlock } from '../src/blocks.js';
-import { Hotbar } from '../src/hotbar.js';
+import { Inventory } from '../src/inventory.js';
 import { Player, editBlock } from '../src/player.js';
 import { VERTEX_SIZE, buildChunkMesh } from '../src/mesher.js';
 import { ATLAS_HEIGHT, ATLAS_WIDTH, TILE_SIZE, buildAtlas, texturePixels, textureUVs } from '../src/textures.js';
@@ -265,8 +265,8 @@ test('the registry preserves IDs and every visible face maps to a deterministic 
 });
 
 test('hotbar selects nine slots, wraps both ways, and picks a material without adding slots', () => {
-  const hotbar = new Hotbar();
-  assert.equal(hotbar.slots.length, 9);
+  const hotbar = new Inventory('creative');
+  assert.equal(hotbar.slots.length, 36);
   hotbar.cycle(-100);
   assert.equal(hotbar.index, 8);
   assert.equal(hotbar.selected, Block.GLASS);
@@ -281,5 +281,5 @@ test('hotbar selects nine slots, wraps both ways, and picks a material without a
   assert.equal(hotbar.index, 1);
   hotbar.pick(Block.AIR);
   assert.equal(hotbar.selected, Block.DIRT);
-  assert.equal(hotbar.slots.length, 9);
+  assert.equal(hotbar.slots.filter(Boolean).length, 9);
 });

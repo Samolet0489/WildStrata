@@ -1,7 +1,9 @@
 import { FIXED_STEP, MAX_FRAME_TIME, Player, editBlock } from './player.js';
 import { Renderer } from './renderer.js';
 import { Block, blocks } from './blocks.js';
-import { Hotbar } from './hotbar.js';
+import { HOTBAR_SIZE, INVENTORY_SIZE, Inventory, creativePalette } from './inventory.js';
+import { Mining, Vitals, harvest } from './survival.js';
+import { survivalDefaults } from './settings.js';
 import { TILE_SIZE, texturePixels } from './textures.js';
 import { World, chunkCoord, chunkKey, pickBlock } from './world.js';
 import { Terrain } from './terrain.js';
@@ -16,7 +18,7 @@ import { audio } from './audio.js';
 /** @typedef {import('./preferences.js').Preferences} Preferences */
 /** @typedef {{
  * ready:()=>void, play:()=>void, pause:()=>void, message:(text:string)=>void,
- * debug:(visible:boolean)=>void, }} Callbacks */
+ * debug:(visible:boolean)=>void, inventory:()=>void, died:(cause:string)=>void, }} Callbacks */
 
 const movement = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight',
@@ -34,17 +36,27 @@ function startSession(snapshot, settings, callbacks) {
   const fps = element('fps');
   const dragHint = element('drag-hint');
   const sky = element('sky');
+  const vitalsView = element('vitals');
+  const hearts = element('hearts');
+  const airView = element('air');
+  const hurt = element('hurt');
+  const storageGrid = element('inventory-storage');
+  const hotbarGrid = element('inventory-hotbar');
+  const inventoryHelp = element('inventory-help');
+  const survival = snapshot.mode === 'survival';
   const world = new World(new Terrain(snapshot.terrain), { renderDistance: settings.radius });
   const player = new Player(world);
   let renderer = new Renderer(canvas);
-  const hotbar = new Hotbar();
+  let inventory = new Inventory(snapshot.mode);
+  const vitals = new Vitals();
+  const mining = new Mining();
   restoreEdits(world, snapshot.edits);
   if (snapshot.player) {
     player.feet = [...snapshot.player.feet];
     player.yaw = snapshot.player.yaw;
     player.pitch = snapshot.player.pitch;
-    hotbar.slots = [...snapshot.player.slots];
-    hotbar.select(snapshot.player.index);
+    inventory = Inventory.restore(snapshot.mode, snapshot.player.slots, snapshot.player.index);
+    vitals.restore(snapshot.player);
   }
   function nearbyMeshesReady() {
     const x = chunkCoord(player.feet[0]);
@@ -77,6 +89,14 @@ function startSession(snapshot, settings, callbacks) {
   let sprinting = false;
   let jump = false;
   let redraw = true;
+  let breaking = false;
+  let digSound = 0;
+  let vitalsShown = '';
+  /** @type {number|null} */
+  let heldSlot = null;
+  /** Menu shown over the paused world instead of the pause menu. */
+  /** @type {'inventory'|'dead'|null} */
+  let overlay = null;
   /** @type {'paused' | 'locked' | 'drag'} */
   let mode = 'paused';
   /** @type {{id:number,x:number,y:number,dragged:boolean}|null} */
@@ -85,39 +105,156 @@ function startSession(snapshot, settings, callbacks) {
   const saver = new SaveQueue(/** @returns {Snapshot} */ () => ({
     ...snapshot,
     time: worldTime,
-    player: { feet: [...player.feet], yaw: player.yaw, pitch: player.pitch, index: hotbar.index, slots: [...hotbar.slots] },
+    player: {
+      feet: [...player.feet], yaw: player.yaw, pitch: player.pitch, index: inventory.index,
+      slots: inventory.serialize(), ...vitals.serialize(),
+    },
     edits: collectEdits(world),
   }), value => platform.save(snapshot.info.id, value));
 
-  const buttons = hotbar.slots.map((_, index) => {
+  /** @typedef {{button:HTMLButtonElement, context:CanvasRenderingContext2D|null, amount:HTMLElement, id:number, count:number}} SlotView */
+  /** @param {HTMLElement} parent @param {string} label @returns {SlotView} */
+  function slotView(parent, label = '') {
     const button = document.createElement('button');
     button.className = 'slot';
     button.type = 'button';
     const number = document.createElement('span');
-    number.textContent = String(index + 1);
+    number.textContent = label;
     number.setAttribute('aria-hidden', 'true');
     const icon = document.createElement('canvas');
     icon.width = icon.height = TILE_SIZE;
     icon.setAttribute('aria-hidden', 'true');
-    button.append(number, icon);
-    slots.append(button);
-    return { button, context: icon.getContext('2d'), id: -1 };
-  });
+    const amount = document.createElement('b');
+    amount.setAttribute('aria-hidden', 'true');
+    button.append(number, icon, amount);
+    parent.append(button);
+    return { button, context: icon.getContext('2d'), amount, id: -1, count: -1 };
+  }
+
+  /** @param {SlotView} view @param {number} id @param {number} count */
+  function drawSlot(view, id, count) {
+    if (id === view.id && count === view.count) return;
+    view.id = id;
+    view.count = count;
+    const name = id === Block.AIR ? 'Empty' : blocks[id].name;
+    const shown = survival && id !== Block.AIR && count > 1 ? String(count) : '';
+    view.amount.textContent = shown;
+    view.button.title = name;
+    view.button.setAttribute('aria-label', name + (survival && id !== Block.AIR ? ', ' + count : ''));
+    if (id === Block.AIR) view.context?.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
+    else view.context?.putImageData(new ImageData(texturePixels(blocks[id].textures.side), TILE_SIZE), 0, 0);
+  }
+
+  const buttons = Array.from({ length: HOTBAR_SIZE }, (_, index) => slotView(slots, String(index + 1)));
+  /** Inventory screen slots: indices 0–8 are the hotbar row and 9–35 the backpack, or palette in Creative. */
+  const hotbarCells = Array.from({ length: HOTBAR_SIZE }, (_, index) => slotView(hotbarGrid, String(index + 1)));
+  const storageCells = survival
+    ? Array.from({ length: INVENTORY_SIZE - HOTBAR_SIZE }, () => slotView(storageGrid))
+    : creativePalette.map(() => slotView(storageGrid));
+  if (!survival) {
+    storageGrid.setAttribute('aria-label', 'All materials');
+    inventoryHelp.textContent = 'Select a hotbar slot, then choose a material to put in it.';
+  }
 
   function showSelection() {
-    selection.textContent = blocks[hotbar.selected].name;
+    const stack = inventory.slots[inventory.index];
+    selection.textContent = stack ? blocks[stack.id].name : '';
     clearTimeout(selectionTimer);
     selectionTimer = window.setTimeout(() => { selection.textContent = ''; }, 1400);
-    buttons.forEach((slot, index) => {
-      const id = hotbar.slots[index];
-      slot.button.setAttribute('aria-pressed', String(index === hotbar.index));
-      if (id === slot.id) return;
-      const { name, textures } = blocks[id];
-      slot.id = id;
-      slot.button.title = name;
-      slot.button.setAttribute('aria-label', name);
-      slot.context?.putImageData(new ImageData(texturePixels(textures.side), TILE_SIZE), 0, 0);
+    buttons.forEach((view, index) => {
+      view.button.setAttribute('aria-pressed', String(index === inventory.index));
+      const slot = inventory.slots[index];
+      drawSlot(view, slot?.id ?? Block.AIR, slot?.count ?? 0);
     });
+  }
+
+  function renderInventory() {
+    hotbarCells.forEach((view, index) => {
+      const slot = inventory.slots[index];
+      drawSlot(view, slot?.id ?? Block.AIR, slot?.count ?? 0);
+      view.button.setAttribute('aria-pressed', String(survival ? heldSlot === index : inventory.index === index));
+    });
+    storageCells.forEach((view, cell) => {
+      if (!survival) {
+        drawSlot(view, creativePalette[cell], 1);
+        return;
+      }
+      const slot = inventory.slots[cell + HOTBAR_SIZE];
+      drawSlot(view, slot?.id ?? Block.AIR, slot?.count ?? 0);
+      view.button.setAttribute('aria-pressed', String(heldSlot === cell + HOTBAR_SIZE));
+    });
+  }
+
+  /** @param {number} slot */
+  function chooseSlot(slot) {
+    if (!survival) {
+      inventory.select(slot);
+    } else if (heldSlot === null) {
+      if (inventory.slots[slot]) heldSlot = slot;
+    } else {
+      inventory.move(heldSlot, slot);
+      heldSlot = null;
+    }
+    saver.mark();
+    renderInventory();
+    showSelection();
+  }
+  hotbarCells.forEach((view, index) => view.button.addEventListener('click', () => chooseSlot(index), options));
+  storageCells.forEach((view, cell) => view.button.addEventListener('click', () => {
+    if (survival) chooseSlot(cell + HOTBAR_SIZE);
+    else {
+      inventory.choose(inventory.index, creativePalette[cell]);
+      saver.mark();
+      renderInventory();
+      showSelection();
+    }
+  }, options));
+
+  function showVitals() {
+    vitalsView.hidden = !survival;
+    if (!survival) return;
+    const bubbles = Math.ceil(vitals.air / survivalDefaults.maxAir * 10);
+    const key = vitals.health + ':' + bubbles;
+    if (key === vitalsShown) return;
+    vitalsShown = key;
+    const heartCount = survivalDefaults.maxHealth / 2;
+    hearts.replaceChildren(...Array.from({ length: heartCount }, (_, index) => {
+      const icon = document.createElement('i');
+      const left = vitals.health - index * 2;
+      icon.className = left >= 2 ? 'full' : left === 1 ? 'half' : 'empty';
+      return icon;
+    }));
+    hearts.setAttribute('aria-label', 'Health ' + vitals.health / 2 + ' of ' + heartCount + ' hearts');
+    airView.hidden = bubbles >= 10;
+    airView.replaceChildren(...Array.from({ length: 10 }, (_, index) => {
+      const icon = document.createElement('i');
+      icon.className = index < bubbles ? 'full' : 'empty';
+      return icon;
+    }));
+    airView.setAttribute('aria-label', 'Air ' + bubbles + ' of 10');
+  }
+
+  /** @param {string} cause */
+  function die(cause) {
+    breaking = false;
+    mining.reset();
+    vitals.reset();
+    player.respawn();
+    saver.mark();
+    overlay = 'dead';
+    callbacks.died(cause);
+    pause();
+    spawnReady = false;
+  }
+
+  function openInventory() {
+    breaking = false;
+    mining.reset();
+    heldSlot = null;
+    renderInventory();
+    overlay = 'inventory';
+    callbacks.inventory();
+    pause();
   }
 
   /** @param {'paused' | 'locked' | 'drag'} next */
@@ -140,8 +277,10 @@ function startSession(snapshot, settings, callbacks) {
       showSelection();
       callbacks.play();
     } else {
+      breaking = false;
+      mining.reset();
       audio.stopGameplay();
-      callbacks.pause();
+      if (!overlay) callbacks.pause();
     }
   }
 
@@ -160,6 +299,8 @@ function startSession(snapshot, settings, callbacks) {
 
   function resume() {
     if (!spawnReady || awaitingLock || lostContext) return;
+    overlay = null;
+    heldSlot = null;
     if (fallback || !canvas.requestPointerLock) {
       setMode('drag');
       return;
@@ -177,17 +318,24 @@ function startSession(snapshot, settings, callbacks) {
 
   /** @param {number} material */
   function edit(material) {
+    if (material === Block.AIR && survival) {
+      breaking = true;
+      return;
+    }
+    if (material !== Block.AIR && !inventory.slots[inventory.index]) return;
     const hit = pickBlock(world, player.eye, player.direction);
     if (editBlock(world, player, hit, material)) {
+      if (material !== Block.AIR) inventory.consumeSelected();
       saver.mark();
       audio.play(material === Block.AIR ? 'break' : 'place');
+      if (material !== Block.AIR) showSelection();
     }
   }
 
   function pickMaterial() {
     const hit = pickBlock(world, player.eye, player.direction);
     if (!hit) return;
-    hotbar.pick(hit.material);
+    inventory.pick(hit.material);
     saver.mark();
     showSelection();
   }
@@ -203,7 +351,18 @@ function startSession(snapshot, settings, callbacks) {
   window.addEventListener('blur', pause, options);
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); }, options);
   document.addEventListener('keydown', event => {
-    if (mode === 'paused') return;
+    if (mode === 'paused') {
+      if (overlay !== 'inventory' || event.repeat) return;
+      if (event.code === 'KeyI') {
+        event.preventDefault();
+        resume();
+      } else if (event.code === 'Escape') {
+        event.preventDefault();
+        overlay = null;
+        callbacks.pause();
+      }
+      return;
+    }
     if (event.code === 'F3' && !event.repeat) {
       event.preventDefault();
       callbacks.debug(!settings.debug);
@@ -217,12 +376,15 @@ function startSession(snapshot, settings, callbacks) {
       if (event.code === 'Space') jump = true;
     } else if (/^(Digit|Numpad)[1-9]$/.test(event.code)) {
       event.preventDefault();
-      hotbar.select(Number(event.code.at(-1)) - 1);
+      inventory.select(Number(event.code.at(-1)) - 1);
       saver.mark();
       showSelection();
     } else if ((event.code === 'KeyQ' || event.code === 'KeyE') && !event.repeat) {
       event.preventDefault();
-      edit(event.code === 'KeyQ' ? Block.AIR : hotbar.selected);
+      edit(event.code === 'KeyQ' ? Block.AIR : inventory.selected);
+    } else if (event.code === 'KeyI' && !event.repeat) {
+      event.preventDefault();
+      openInventory();
     } else if (event.code === 'KeyR' && !event.repeat) {
       event.preventDefault();
       pickMaterial();
@@ -231,7 +393,10 @@ function startSession(snapshot, settings, callbacks) {
       pause();
     }
   }, options);
-  document.addEventListener('keyup', event => keys.delete(event.code), options);
+  document.addEventListener('keyup', event => {
+    keys.delete(event.code);
+    if (event.code === 'KeyQ') breaking = false;
+  }, options);
   document.addEventListener('mousemove', event => {
     if (mode === 'locked') look(event.movementX, event.movementY);
   }, options);
@@ -240,13 +405,16 @@ function startSession(snapshot, settings, callbacks) {
     event.preventDefault();
     if (event.button === 0) edit(Block.AIR);
     if (event.button === 1) pickMaterial();
-    if (event.button === 2) edit(hotbar.selected);
+    if (event.button === 2) edit(inventory.selected);
+  }, options);
+  document.addEventListener('mouseup', event => {
+    if (event.button === 0) breaking = false;
   }, options);
   canvas.addEventListener('wheel', event => {
     if (mode === 'paused' || event.ctrlKey) return;
     event.preventDefault();
     if (event.deltaY) {
-      hotbar.cycle(event.deltaY);
+      inventory.cycle(event.deltaY);
       saver.mark();
       showSelection();
     }
@@ -258,9 +426,11 @@ function startSession(snapshot, settings, callbacks) {
     if (mode !== 'drag' || !event.isPrimary) return;
     event.preventDefault();
     if (event.button === 1) pickMaterial();
-    if (event.button === 2) edit(hotbar.selected);
+    if (event.button === 2) edit(inventory.selected);
     if (event.button !== 0) return;
     pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, dragged: false };
+    // In Survival, holding still mines and dragging looks around.
+    if (survival) breaking = true;
     canvas.setPointerCapture(event.pointerId);
   }, options);
   canvas.addEventListener('pointermove', event => {
@@ -268,18 +438,23 @@ function startSession(snapshot, settings, callbacks) {
     const dx = event.clientX - pointer.x;
     const dy = event.clientY - pointer.y;
     if (!pointer.dragged && Math.hypot(dx, dy) < 4) return;
+    breaking = false;
     look(dx, dy);
     pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, dragged: true };
   }, options);
   canvas.addEventListener('pointerup', event => {
     if (!pointer || pointer.id !== event.pointerId) return;
-    if (!pointer.dragged && event.button === 0) edit(Block.AIR);
+    if (!pointer.dragged && event.button === 0 && !survival) edit(Block.AIR);
+    breaking = false;
     pointer = null;
   }, options);
   canvas.addEventListener('auxclick', event => {
     if (mode !== 'paused') event.preventDefault();
   }, options);
-  canvas.addEventListener('lostpointercapture', () => { pointer = null; }, options);
+  canvas.addEventListener('lostpointercapture', () => {
+    pointer = null;
+    breaking = false;
+  }, options);
   canvas.addEventListener('webglcontextlost', event => {
     event.preventDefault();
     lostContext = true;
@@ -324,6 +499,27 @@ function startSession(snapshot, settings, callbacks) {
     }
   }
 
+  /** Advance Survival mining while the break control is held. @param {number} dt */
+  function mine(dt) {
+    const hit = breaking ? pickBlock(world, player.eye, player.direction) : null;
+    if (hit && Number.isFinite(blocks[hit.material].hardness)) {
+      digSound += dt;
+      if (digSound >= 0.25) {
+        digSound = 0;
+        audio.play('dig');
+      }
+    } else digSound = 0;
+    const broken = mining.update(hit, dt);
+    if (!broken) return;
+    const result = harvest(world, broken, inventory);
+    if (!result) return;
+    saver.mark();
+    audio.play('break');
+    if (result.drop !== Block.AIR && !result.lost) audio.play('pickup');
+    if (result.lost) callbacks.message('Inventory full. The ' + blocks[result.drop].name.toLowerCase() + ' was lost.');
+    showSelection();
+  }
+
   /** @param {number} time */
   function frame(time) {
     if (lostContext) return;
@@ -362,7 +558,21 @@ function startSession(snapshot, settings, callbacks) {
         const wasGrounded = player.grounded;
         if (jump && wasGrounded) audio.play('jump');
         player.step(world, keys, FIXED_STEP, jump, sprint);
+        if (survival) {
+          const harm = vitals.step(player, world, FIXED_STEP);
+          if (harm) {
+            audio.play('hurt');
+            hurt.classList.remove('flash');
+            void hurt.offsetWidth;
+            hurt.classList.add('flash');
+          }
+          if (vitals.dead) {
+            die(harm?.cause === 'drowning' ? 'You ran out of air.' : 'You fell too far.');
+            return;
+          }
+        }
         if (player.respawnOutOfBounds()) {
+          vitals.peak = null;
           pause();
           spawnReady = false;
           callbacks.message('Returned to the world spawn.');
@@ -379,6 +589,7 @@ function startSession(snapshot, settings, callbacks) {
         jump = false;
         accumulator -= FIXED_STEP;
       }
+      if (survival) mine(Math.min(frameMs, 250) / 1000);
     }
     if (!savesPending && saver.dirty && autosaveDue(time, lastAttempt, settings.autosave)) void save().catch(() => {});
     if (!streaming) return;
@@ -392,12 +603,14 @@ function startSession(snapshot, settings, callbacks) {
     if (playing && wading !== priorWater) audio.play('water');
     priorWater = wading;
     const target = playing ? pickBlock(world, eye, player.direction)?.cell ?? null : null;
+    showVitals();
     const light = atmosphere(worldTime);
     if (time - lastSkyUpdate > 200) {
       sky.style.backgroundImage = skyGradient(light);
       lastSkyUpdate = time;
     }
-    renderer.render(player, target, settings.radius, underwater, settings.resolution, settings.fov, light);
+    renderer.render(player, target, settings.radius, underwater, settings.resolution, settings.fov, light,
+      playing ? mining.stage : -1);
     if (!playing) {
       sampleStart = time;
       frames = 0;
@@ -426,6 +639,7 @@ function startSession(snapshot, settings, callbacks) {
   }
 
   showSelection();
+  showVitals();
   animation = requestAnimationFrame(frame);
   return {
     resume, pause, save,
@@ -447,6 +661,11 @@ function startSession(snapshot, settings, callbacks) {
       world.dirtyMeshes.clear();
       world.modifications.clear();
       slots.replaceChildren();
+      storageGrid.replaceChildren();
+      hotbarGrid.replaceChildren();
+      hearts.replaceChildren();
+      airView.replaceChildren();
+      vitalsView.hidden = true;
       debug.textContent = '';
     },
   };

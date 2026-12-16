@@ -145,4 +145,29 @@ Started from the completed Iteration 4 release commit on `feature/survival-found
 | Terrain and data compatibility | V1 terrain, block IDs, sparse edit records, and atomic save recovery remain compatible. |
 | Performance | The radius 4 CPU test peaked at 98 chunks with 5.93 ms p95 chunk work, and the rebuilt Edge preview sampled 60 FPS on the test machine. The radius 8 CPU run retained at most 313 chunks. See the report for workload and hardware limits. |
 
-Milestone 5A is the scope of this iteration checkpoint. Survival and crafting are planned for subsequent milestones.
+Milestone 5A was verified again before Milestone 5B began: its 38 tests, strict type checking, and the production build passed.
+
+### Milestone 5B · Survival foundation
+
+Implemented on `feature/survival-foundation`. Terrain v1, block IDs, and the sparse edit records are unchanged. The save format moved to version 2 with an explicit in-memory upgrade from version 1.
+
+| Acceptance criterion | Result |
+| --- | --- |
+| Worlds are created as Survival or Creative, and keep their mode. | Pass. Created both modes in the production preview, and the world list labels each one. Storage tests reject unknown modes and mode changes during a save. |
+| Version 1 saves stay playable. | Pass in tests. A written version 1 file opens as a Creative world with its nine hotbar materials, edits and pose, then saves as version 2. |
+| Survival uses a 36-slot inventory with stacks of 64, and placement consumes blocks. | Pass. Tests cover stacking, overflow, a full inventory, consumption, moves, swaps, merges and pick-block from the backpack. In the preview, placing emptied the dirt stack and the counts updated. |
+| Mining takes time by material, shows progress, and yields drops. | Pass. Tests cover hardness timing, restarting on a new target, unbreakable bedrock, and the drop table. In the preview, holding Q mined grass and dirt, stone showed the crack overlay, and drops reached the hotbar. |
+| The inventory screen moves, swaps and combines stacks. Creative offers a material palette. | Pass. The preview moved cobblestone to the backpack and back and chose copper from the Creative palette. The screen fit at 375 CSS pixels. |
+| Fall damage, air, drowning and recovery work. | Pass. Fixed-step physics tests cover a safe jump, a 9.5-block fall, a safe water landing, air depletion, repeated drowning damage, refilling and recovery. In the preview, the air meter drained in the sea west of spawn, then health fell one heart per second. |
+| Death returns the player to the spawn with the inventory. | Pass. The preview showed the death screen after drowning. Respawn returned to 12 / 43 / −8 with full health and the same hotbar. |
+| Creative breaks instantly, places without consuming, and takes no damage. | Pass. In the preview, three presses removed three blocks, the hotbar stayed unchanged after placing, and the vitals were hidden. |
+| Inventory, health and air persist. | Pass. Save and Quit, then Play restored the stack counts and position in the preview. Storage tests round-trip stacks, health and air. |
+| Tests, type checking, and production and desktop builds pass. | Pass. 52 tests, including the 38 earlier tests, both type checks, the Vite build, and the Electron main and preload compile passed. |
+
+Three earlier tests were updated for the new formats. The hotbar test now uses the creative inventory, a storage test writes the version 2 player record, and the incompatible-version check uses format 3. The renderer disposal test includes the crack buffer.
+
+The preview checks used drag mode with dispatched keyboard events in the built-in browser pane, which sampled 27–30 FPS. These samples are not comparable with the earlier Edge and desktop measurements at display refresh, and frame time was not profiled. The packaged desktop game, native pointer lock, physical mouse-hold mining, and fall damage in a real session were not exercised. Fall damage is covered by the physics tests. Dropped items are added directly to the inventory, without item entities in the world. Version 1 worlds are upgraded only in memory until their next save, and the backup written at that save also uses version 2.
+
+### Next milestone proposal
+
+Milestone 5C adds crafting and tools: a recipe list, a workbench block, and picks that shorten mining and are required for some materials. Milestone 5D then adds food, hunger, and the first original creatures.

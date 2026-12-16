@@ -1,5 +1,5 @@
 import { CHUNK_SIZE } from './settings.js';
-import { VERTEX_SIZE, buildChunkMesh } from './mesher.js';
+import { VERTEX_SIZE, buildChunkMesh, cubeVertices } from './mesher.js';
 import { ATLAS_HEIGHT, ATLAS_WIDTH, buildAtlas } from './textures.js';
 import { atmosphere } from './atmosphere.js';
 
@@ -114,7 +114,9 @@ export class Renderer {
     const atlas = gl.createTexture();
     this.atlas = atlas;
     this.outline = gl.createBuffer();
-    if (!atlas || !this.outline) throw new Error('WebGL could not allocate terrain resources.');
+    this.crack = gl.createBuffer();
+    this.crackStage = -1;
+    if (!atlas || !this.outline || !this.crack) throw new Error('WebGL could not allocate terrain resources.');
     gl.bindTexture(gl.TEXTURE_2D, atlas);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ATLAS_WIDTH, ATLAS_HEIGHT, 0, gl.RGBA, gl.UNSIGNED_BYTE, buildAtlas());
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -142,6 +144,7 @@ export class Renderer {
     }
     this.chunks.clear();
     gl.deleteBuffer(this.outline);
+    gl.deleteBuffer(this.crack);
     gl.deleteTexture(this.atlas);
     gl.useProgram(null);
     gl.deleteProgram(this.program);
@@ -201,8 +204,9 @@ export class Renderer {
     gl.drawArrays(mode, 0, count);
   }
 
-  /** @param {Player} player @param {Vec3|null} selected @param {number} radius @param {boolean} underwater */
-  render(player, selected, radius, underwater, resolution = 1, fov = 72, light = defaultLight) {
+  /** @param {Player} player @param {Vec3|null} selected @param {number} radius @param {boolean} underwater
+   * @param {number} crackStage overlay stage on the selected block, or −1 for none */
+  render(player, selected, radius, underwater, resolution = 1, fov = 72, light = defaultLight, crackStage = -1) {
     const { gl, canvas, uniforms } = this;
     const ratio = Math.min(window.devicePixelRatio || 1, 2) * resolution;
     const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
@@ -276,6 +280,15 @@ export class Renderer {
       vertices += translucentCount;
     }
     if (underwater) gl.enable(gl.CULL_FACE);
+    if (selected && crackStage >= 0 && this.crack) {
+      if (crackStage !== this.crackStage) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.crack);
+        gl.bufferData(gl.ARRAY_BUFFER, cubeVertices('crack' + crackStage), gl.DYNAMIC_DRAW);
+        this.crackStage = crackStage;
+      }
+      gl.uniform3f(offset, selected[0] - camera[0], selected[1] - camera[1], selected[2] - camera[2]);
+      this.draw(this.crack, gl.TRIANGLES, 36);
+    }
     gl.depthMask(true);
     gl.disable(gl.BLEND);
     if (selected && this.outline) {

@@ -72,3 +72,18 @@ export function buildChunkMesh(world, { cx, cz, cells, topY }) {
   }
   return { opaque: new Float32Array(opaque), translucent: new Float32Array(translucent) };
 }
+
+/** Unit cube triangles for an overlay, slightly inflated to avoid depth fighting.
+ * @param {string} texture */
+export function cubeVertices(texture, inflate = 0.004) {
+  const uv = textureUVs[texture];
+  /** @type {number[]} */
+  const vertices = [];
+  for (let side = 0; side < faces.length; side++) {
+    for (const index of triangles) {
+      const corner = faces[side].corners[index];
+      vertices.push(...corner.map(value => value ? 1 + inflate : -inflate), uv[index][0], uv[index][1], side * 2 + 1);
+    }
+  }
+  return new Float32Array(vertices);
+}
