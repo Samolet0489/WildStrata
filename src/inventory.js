@@ -105,6 +105,26 @@ export class Inventory {
     return left;
   }
 
+  /** Add a whole stack, keeping a tool's wear. @param {Stack} stack @returns {number} the count that did not fit */
+  insert(stack) {
+    if (!toolOf(stack.id) || this.creative) return this.add(stack.id, stack.count);
+    const empty = this.slots.indexOf(null);
+    if (empty < 0) return stack.count;
+    this.slots[empty] = { id: stack.id, count: 1, wear: stack.wear ?? 0 };
+    return 0;
+  }
+
+  /** Take one of the selected item, or its whole stack, out of the inventory to drop it. Creative players cannot drop.
+   * @param {boolean} whole @returns {Stack|null} */
+  dropSelected(whole = false) {
+    const stack = this.slots[this.index];
+    if (!stack || this.creative) return null;
+    const count = whole ? stack.count : 1;
+    stack.count -= count;
+    if (!stack.count) this.slots[this.index] = null;
+    return stack.wear === undefined ? { id: stack.id, count } : { id: stack.id, count, wear: stack.wear };
+  }
+
   /** Use one of the selected material. Creative inventories are unlimited. */
   consumeSelected() {
     const stack = this.slots[this.index];

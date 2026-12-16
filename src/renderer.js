@@ -208,7 +208,8 @@ export class Renderer {
 
   /** @param {Player} player @param {Vec3|null} selected @param {number} radius @param {boolean} underwater
    * @param {number} crackStage overlay stage on the selected block, or −1 for none
-   * @param {{normal:Float32Array, hurt:Float32Array}|null} creatures camera-relative creature triangles */
+   * @param {{normal:Float32Array, hurt:Float32Array, items?:Float32Array}|null} creatures camera-relative triangles for
+   * creatures, hurt creatures and dropped items */
   render(player, selected, radius, underwater, resolution = 1, fov = 72, light = defaultLight, crackStage = -1,
     creatures = null) {
     const { gl, canvas, uniforms } = this;
@@ -277,7 +278,9 @@ export class Renderer {
     if (creatures && this.creatures) {
       gl.uniform3f(offset, 0, 0, 0);
       // Hurt creatures flash red through a stronger red tint.
-      for (const [mesh, hurt] of /** @type {[Float32Array, boolean][]} */ ([[creatures.normal, false], [creatures.hurt, true]])) {
+      for (const [mesh, hurt] of /** @type {[Float32Array, boolean][]} */ ([
+        [creatures.normal, false], [creatures.items ?? new Float32Array(), false], [creatures.hurt, true],
+      ])) {
         const count = mesh.length / VERTEX_SIZE;
         if (!count) continue;
         if (hurt) gl.uniform3f(tint, light.tint[0] * 1.7, light.tint[1] * 0.55, light.tint[2] * 0.5);

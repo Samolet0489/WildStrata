@@ -254,7 +254,7 @@ test('a player can swim across signed chunk seams and find edits after a round t
   assert.ok(editBlock(world, player, place, Block.BRICKS));
   assert.ok(editBlock(world, player, remove, Block.AIR));
 
-  const keys = new Set(['KeyW', 'ShiftLeft', 'Space']);
+  const keys = new Set(['KeyW', 'Space']);
   let sawWater = false;
   let peakLoaded = 0;
   for (const [yaw, axis, limit, sign] of [
@@ -267,7 +267,7 @@ test('a player can swim across signed chunk seams and find edits after a round t
       world.stream(x, z);
       peakLoaded = Math.max(peakLoaded, world.chunks.size);
       sawWater ||= world.get(Math.floor(x), Math.floor(y + 0.15), Math.floor(z)) === Block.WATER;
-      player.step(world, keys, step, player.grounded && frame % 48 === 0);
+      player.step(world, keys, step, player.grounded && frame % 48 === 0, true);
       player.step(world, keys, step, false);
     }
     assert.ok(sign * (player.feet[axis] - limit) >= 0, 'reach the next waypoint with ordinary movement');

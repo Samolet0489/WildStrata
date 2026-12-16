@@ -8,6 +8,8 @@ import { Mining, Vitals, eat, harvest } from './survival.js';
 import { CHUNK_SIZE, survivalDefaults } from './settings.js';
 import { Fauna } from './creatures.js';
 import { buildCreatureMeshes } from './creature-models.js';
+import { Drops } from './drops.js';
+import { buildDropMeshes } from './item-models.js';
 import { Furnaces, SMELT_TIME, collect, moveToFurnace, moveToInventory } from './furnace.js';
 import { TILE_SIZE, texturePixels } from './textures.js';
 import { REACH, World, chunkCoord, chunkKey, pickBlock } from './world.js';
@@ -26,9 +28,11 @@ import { audio } from './audio.js';
  * debug:(visible:boolean)=>void, inventory:()=>void, died:(cause:string)=>void, }} Callbacks */
 
 const movement = new Set([
-  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight',
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'ShiftRight', 'ControlLeft', 'ControlRight',
   'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
 ]);
+/** Seconds between two presses of W that start sprinting. */
+const DOUBLE_TAP = 0.3;
 
 /** @param {Snapshot} snapshot @param {Preferences} settings @param {Callbacks} callbacks */
 function startSession(snapshot, settings, callbacks) {
@@ -64,8 +68,10 @@ function startSession(snapshot, settings, callbacks) {
   const mining = new Mining();
   const fauna = new Fauna();
   const furnaces = new Furnaces();
+  const drops = new Drops();
   restoreEdits(world, snapshot.edits);
   furnaces.load(snapshot.furnaces);
+  drops.load(snapshot.drops);
   if (snapshot.player) {
     player.feet = [...snapshot.player.feet];
     player.yaw = snapshot.player.yaw;
@@ -102,6 +108,9 @@ function startSession(snapshot, settings, callbacks) {
   let awaitingLock = false;
   let fallback = false;
   let sprinting = false;
+  /** Sprinting from a double tap of W, until W is released. */
+  let tapSprint = false;
+  let lastForwardTap = -Infinity;
   let jump = false;
   let redraw = true;
   let breaking = false;
@@ -134,6 +143,7 @@ function startSession(snapshot, settings, callbacks) {
     },
     edits: collectEdits(world),
     furnaces: furnaces.serialize(world),
+    drops: drops.serialize(),
   }), value => platform.save(snapshot.info.id, value));
 
   /** @typedef {{button:HTMLButtonElement, context:CanvasRenderingContext2D|null, amount:HTMLElement, wear:HTMLElement, id:number, count:number, used:number}} SlotView */
@@ -435,6 +445,7 @@ function startSession(snapshot, settings, callbacks) {
     keys.clear();
     jump = false;
     sprinting = false;
+    tapSprint = false;
     accumulator = 0;
     if (pointer && canvas.hasPointerCapture(pointer.id)) canvas.releasePointerCapture(pointer.id);
     pointer = null;
@@ -483,14 +494,16 @@ function startSession(snapshot, settings, callbacks) {
     saver.mark();
   }
 
-  /** The place control: use a targeted workbench in Survival, eat held food, or place the selected block. */
+  /** The place control: use a targeted workbench or furnace in Survival, eat held food, or place the selected block.
+   * A crouching player holding a block places it against a workbench or furnace instead of using it. */
   function use() {
     const hit = pickBlock(world, player.eye, player.direction);
-    if (survival && hit?.material === Block.WORKBENCH) {
+    const placing = player.crouching && placeable(inventory.selected);
+    if (survival && !placing && hit?.material === Block.WORKBENCH) {
       openInventory('workbench');
       return;
     }
-    if (survival && hit?.material === Block.FURNACE) {
+    if (survival && !placing && hit?.material === Block.FURNACE) {
       openInventory('furnace', hit.cell);
       return;
     }
@@ -520,6 +533,7 @@ function startSession(snapshot, settings, callbacks) {
    * @param {import('./creatures.js').Creature} creature */
   function strike(creature) {
     const held = inventory.selected;
+    const at = /** @type {import('./world.js').Vec3} */ ([creature.feet[0], creature.feet[1] + 0.4, creature.feet[2]]);
     const result = fauna.strike(creature, attackOf(held), player.feet);
     audio.play('strike');
     if (survival) {
@@ -528,8 +542,10 @@ function startSession(snapshot, settings, callbacks) {
     }
     if (result.drop && survival) {
       const lost = inventory.add(result.drop.id, result.drop.count);
-      if (lost) callbacks.message('Inventory full. ' + countName(result.drop.id, lost) + ' could not be collected.');
-      else audio.play('pickup');
+      if (lost) {
+        drops.spill({ id: result.drop.id, count: lost }, at);
+        callbacks.message('Inventory full. ' + countName(result.drop.id, lost) + ' fell to the ground.');
+      } else audio.play('pickup');
     }
     saver.mark();
     showSelection();
@@ -578,7 +594,7 @@ function startSession(snapshot, settings, callbacks) {
   document.addEventListener('keydown', event => {
     if (mode === 'paused') {
       if (overlay !== 'inventory' || event.repeat) return;
-      if (event.code === 'KeyI') {
+      if (event.code === 'KeyI' || event.code === 'KeyE') {
         event.preventDefault();
         resume();
       } else if (event.code === 'Escape') {
@@ -594,8 +610,14 @@ function startSession(snapshot, settings, callbacks) {
     } else if (movement.has(event.code)) {
       event.preventDefault();
       if (event.repeat) return;
-      if (settings.toggleSprint && event.code.startsWith('Shift') && !keys.has('ShiftLeft') && !keys.has('ShiftRight')) {
+      if (settings.toggleSprint && event.code.startsWith('Control') && !keys.has('ControlLeft') && !keys.has('ControlRight')) {
         sprinting = !sprinting;
+      }
+      if (event.code === 'KeyW') {
+        // A second press of W soon after the first sprints, where Ctrl+W would close the window.
+        const now = event.timeStamp / 1000;
+        tapSprint = now - lastForwardTap < DOUBLE_TAP;
+        lastForwardTap = now;
       }
       keys.add(event.code);
       if (event.code === 'Space') jump = true;
@@ -604,11 +626,11 @@ function startSession(snapshot, settings, callbacks) {
       inventory.select(Number(event.code.at(-1)) - 1);
       saver.mark();
       showSelection();
-    } else if ((event.code === 'KeyQ' || event.code === 'KeyE') && !event.repeat) {
+    } else if (event.code === 'KeyQ') {
+      // Holding Q keeps dropping one at a time, at the key repeat rate.
       event.preventDefault();
-      if (event.code === 'KeyQ') edit(Block.AIR);
-      else use();
-    } else if (event.code === 'KeyI' && !event.repeat) {
+      drop(event.ctrlKey);
+    } else if ((event.code === 'KeyE' || event.code === 'KeyI') && !event.repeat) {
       event.preventDefault();
       openInventory();
     } else if (event.code === 'KeyR' && !event.repeat) {
@@ -621,7 +643,7 @@ function startSession(snapshot, settings, callbacks) {
   }, options);
   document.addEventListener('keyup', event => {
     keys.delete(event.code);
-    if (event.code === 'KeyQ') breaking = false;
+    if (event.code === 'KeyW') tapSprint = false;
   }, options);
   document.addEventListener('mousemove', event => {
     if (mode === 'locked') look(event.movementX, event.movementY);
@@ -725,12 +747,42 @@ function startSession(snapshot, settings, callbacks) {
     }
   }
 
-  /** Return a broken furnace's contents to the inventory. @param {import('./inventory.js').Stack[]} stacks */
-  function spill(stacks) {
-    for (const { id, count } of stacks) {
-      const lost = inventory.add(id, count);
-      if (lost) callbacks.message('Inventory full. ' + countName(id, lost) + ' from the furnace could not be collected.');
+  /** Return a broken furnace's contents to the inventory. What does not fit falls to the ground.
+   * @param {import('./inventory.js').Stack[]} stacks @param {import('./world.js').Vec3} cell */
+  function spill(stacks, cell) {
+    for (const stack of stacks) {
+      const lost = inventory.insert(stack);
+      if (!lost) continue;
+      drops.spill({ ...stack, count: lost }, center(cell));
+      callbacks.message('Inventory full. ' + countName(stack.id, lost) + ' from the furnace fell to the ground.');
     }
+  }
+
+  /** The middle of a block cell, lifted a little. @param {import('./world.js').Vec3} cell
+   * @returns {import('./world.js').Vec3} */
+  function center([x, y, z]) {
+    return [x + 0.5, y + 0.3, z + 0.5];
+  }
+
+  /** Drop one of the held item, or its whole stack, ahead of the player. @param {boolean} whole */
+  function drop(whole) {
+    if (!survival) return;
+    const stack = inventory.dropSelected(whole);
+    if (!stack) return;
+    drops.toss(world, stack, player.eye, player.direction);
+    audio.play('place');
+    saver.mark();
+    showSelection();
+  }
+
+  /** Pick up dropped items the player walks over. */
+  function gather() {
+    if (!survival) return;
+    const collected = drops.collect(player.feet, inventory);
+    if (!collected.length) return;
+    audio.play('pickup');
+    saver.mark();
+    showSelection();
   }
 
   /** Advance Survival mining while the break control is held. A creature in front of the block is struck
@@ -760,13 +812,14 @@ function startSession(snapshot, settings, callbacks) {
     if (!broken) return;
     const result = harvest(world, broken, inventory);
     if (!result) return;
-    if (broken.material === Block.FURNACE) spill(furnaces.release(broken.cell));
+    if (broken.material === Block.FURNACE) spill(furnaces.release(broken.cell), broken.cell);
+    if (result.lost) drops.spill({ id: result.drop, count: result.lost }, center(broken.cell));
+    if (result.bonusLost) drops.spill({ id: result.bonus, count: 1 }, center(broken.cell));
     saver.mark();
     vitals.exert(survivalDefaults.mineExhaustion);
     audio.play('break');
     if (result.drop !== Block.AIR && !result.lost) audio.play('pickup');
-    if (result.lost) callbacks.message('Inventory full. The ' + itemName(result.drop).toLowerCase() + ' was lost.');
-    else if (result.bonusLost) callbacks.message('Inventory full. The ' + itemName(result.bonus).toLowerCase() + ' were lost.');
+    if (result.lost || result.bonusLost) callbacks.message('Inventory full. It fell to the ground.');
     else if (result.bonus !== Block.AIR) {
       audio.play('pickup');
       callbacks.message('Found ' + itemName(result.bonus).toLowerCase() + '.');
@@ -829,12 +882,13 @@ function startSession(snapshot, settings, callbacks) {
         const lookX = Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft'));
         const lookY = Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp'));
         if (lookX || lookY) look(lookX * 6, lookY * 6);
-        const sprint = (settings.toggleSprint ? sprinting : keys.has('ShiftLeft') || keys.has('ShiftRight')) &&
-          (!survival || vitals.canSprint);
+        const crouch = keys.has('ShiftLeft') || keys.has('ShiftRight');
+        const sprint = (tapSprint || (settings.toggleSprint ? sprinting : keys.has('ControlLeft') || keys.has('ControlRight'))) &&
+          keys.has('KeyW') && !crouch && !player.crouching && (!survival || vitals.canSprint);
         const [oldX, , oldZ] = player.feet;
         const wasGrounded = player.grounded;
         if (jump && wasGrounded) audio.play('jump');
-        player.step(world, keys, FIXED_STEP, jump, sprint);
+        player.step(world, keys, FIXED_STEP, jump, sprint, crouch);
         if (survival) {
           const {
             walkExhaustion, sprintExhaustion, jumpExhaustion, sprintJumpExhaustion,
@@ -873,6 +927,8 @@ function startSession(snapshot, settings, callbacks) {
       }
       if (survival) mine(Math.min(frameMs, 250) / 1000);
       fauna.update(world, player.feet, Math.min(frameMs, 250) / 1000);
+      drops.update(world, Math.min(frameMs, 250) / 1000);
+      gather();
     }
     // Furnaces work during play and while the inventory or a furnace screen is open.
     if (spawnReady && (playing || overlay === 'inventory')) {
@@ -898,7 +954,10 @@ function startSession(snapshot, settings, callbacks) {
       lastSkyUpdate = time;
     }
     renderer.render(player, target, settings.radius, underwater, settings.resolution, settings.fov, light,
-      playing ? mining.stage : -1, buildCreatureMeshes(fauna.creatures, eye, settings.radius * CHUNK_SIZE));
+      playing ? mining.stage : -1, {
+        ...buildCreatureMeshes(fauna.creatures, eye, settings.radius * CHUNK_SIZE),
+        items: buildDropMeshes(drops.items, eye, settings.radius * CHUNK_SIZE),
+      });
     if (!playing) {
       sampleStart = time;
       frames = 0;
@@ -957,6 +1016,7 @@ function startSession(snapshot, settings, callbacks) {
       hotbarGrid.replaceChildren();
       recipeList.replaceChildren();
       furnaces.clear();
+      drops.clear();
       for (const view of Object.values(furnaceCells)) view.button.remove();
       furnaceView.hidden = true;
       inventoryTitle.textContent = 'Inventory';

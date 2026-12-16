@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased · Milestone 5F
+
+- Changed the controls: Ctrl sprints, and a double tap of W sprints for hosts where Ctrl+W closes the window. Shift crouches. E opens and closes the inventory beside I. Q drops one of the held item and Ctrl+Q the whole stack. Mining and placing moved to the mouse only. Toggle sprint now applies to Ctrl.
+- Added crouching: a slower walk, a lower view, and a guard that keeps the player on ledges. Crouching while holding a block places it against a workbench or furnace instead of using it.
+- Added dropped items, which fall, float in water, combine, and are picked up by walking over them. Items that do not fit in the inventory from mining, creatures and broken furnaces now fall to the ground instead of being lost.
+- Moved saves to format version 6 for dropped items. Version 1–5 worlds open with none and are written as version 6 on their next save.
+
 ## Unreleased · Milestone 5E
 
 - Added the furnace, crafted from 8 cobblestone at a workbench. Its screen has slots for something to cook or smelt, fuel and the result, with a flame and progress arrow.

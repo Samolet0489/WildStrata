@@ -116,8 +116,8 @@ test('player jumps, lands, and stops at a wall', () => {
   for (let tick = 0; tick < 100; tick++) player.step(world, stationary, step, false);
   assert.ok(Math.abs(player.feet[1] - (TEST_Y - 1)) < 0.001);
   assert.equal(player.grounded, true);
-  const right = new Set(['KeyD', 'ShiftLeft']);
-  for (let tick = 0; tick < 100; tick++) player.step(world, right, step, false);
+  const right = new Set(['KeyD']);
+  for (let tick = 0; tick < 100; tick++) player.step(world, right, step, false, true);
   assert.ok(Math.abs(player.feet[0] - 11.71) < 0.001);
 });
 
@@ -134,12 +134,12 @@ test('a low ceiling and inside corner stop a sprinting jump without clipping', (
   }
   player.feet = [x + 0.5, TEST_Y, z + 0.5];
   player.yaw = Math.PI;
-  const keys = new Set(['KeyW', 'KeyA', 'ShiftLeft']);
-  player.step(world, keys, step, false);
+  const keys = new Set(['KeyW', 'KeyA']);
+  player.step(world, keys, step, false, true);
   assert.ok(player.grounded);
   let peak = 0;
   for (let tick = 0; tick < 120; tick++) {
-    player.step(world, keys, step, tick === 0);
+    player.step(world, keys, step, tick === 0, true);
     peak = Math.max(peak, player.feet[1]);
   }
   assert.ok(peak > TEST_Y && peak < TEST_Y + 0.221);
@@ -180,17 +180,17 @@ test('camera turns right and down, and sprint is faster without diagonal acceler
     for (let z = 10; z < 25; z++) world.set(x, TEST_Y - 2, z, 3);
   }
   const start = [17.5, TEST_Y - 1, 17.5];
-  function distance(keys) {
+  function distance(keys, sprint = false) {
     const player = new Player(world);
     const held = new Set(keys);
     player.feet = [...start];
     player.yaw = 0;
-    for (let tick = 0; tick < 100; tick++) player.step(world, held, step, false);
+    for (let tick = 0; tick < 100; tick++) player.step(world, held, step, false, sprint);
     return Math.hypot(player.feet[0] - start[0], player.feet[2] - start[2]);
   }
   const walk = distance(['KeyW']);
   assert.ok(Math.abs(distance(['KeyW', 'KeyD']) - walk) < 0.001);
-  assert.ok(distance(['KeyW', 'ShiftLeft']) > walk);
+  assert.ok(distance(['KeyW'], true) > walk);
   const camera = new Player(world);
   camera.yaw = 0;
   camera.pitch = 0;

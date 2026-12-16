@@ -6,6 +6,8 @@ import { MAX_POSITION } from './settings.js';
 /** @typedef {import('./world.js').World} World */
 
 export const EYE = 1.55;
+/** Eye height while crouching. */
+export const CROUCH_EYE = 1.27;
 export const FIXED_STEP = 1 / 120;
 export const MAX_FRAME_TIME = 0.1;
 const BODY_HEIGHT = 1.78;
@@ -24,6 +26,10 @@ export function overlapsBlock(feet, cell) {
 /** An upright box standing on its feet: half its width, and its height. */
 /** @typedef {{radius:number, height:number}} Body */
 const PLAYER_BODY = Object.freeze({ radius: RADIUS, height: BODY_HEIGHT });
+const CROUCH_BODY = Object.freeze({ radius: RADIUS, height: 1.48 });
+const WALK_SPEED = 4.1;
+const SPRINT_SPEED = 6.1;
+const CROUCH_SPEED = 1.3;
 
 /** Whether a body overlaps solid terrain. Unloaded terrain counts as solid.
  * @param {World} world @param {Vec3} feet @param {Body} body */
@@ -36,6 +42,17 @@ export function collides(world, feet, { radius, height } = PLAYER_BODY) {
       for (let iy = Math.floor(y + EPSILON); iy <= Math.min(HEIGHT - 1, Math.floor(y + height - EPSILON)); iy++) {
         if (blocks[world.get(ix, iy, iz)].solid) return true;
       }
+    }
+  }
+  return false;
+}
+
+/** Whether solid ground lies just below any part of a body's footprint. @param {World} world @param {Vec3} feet @param {Body} body */
+function supported(world, [x, y, z], { radius }) {
+  const below = Math.floor(y - 0.05);
+  for (let iz = Math.floor(z - radius + EPSILON); iz <= Math.floor(z + radius - EPSILON); iz++) {
+    for (let ix = Math.floor(x - radius + EPSILON); ix <= Math.floor(x + radius - EPSILON); ix++) {
+      if (blocks[world.get(ix, below, iz)].solid) return true;
     }
   }
   return false;
@@ -67,6 +84,8 @@ export class Player {
   pitch = -0.18;
   grounded = false;
   velocityY = 0;
+  /** Crouching lowers the view and body, slows walking and keeps the player on ledges. */
+  crouching = false;
 
   /** @param {World} world */
   constructor(world) {
@@ -117,21 +136,37 @@ export class Player {
 
   /** @returns {Vec3} */
   get eye() {
-    return [this.feet[0], this.feet[1] + EYE, this.feet[2]];
+    return [this.feet[0], this.feet[1] + (this.crouching ? CROUCH_EYE : EYE), this.feet[2]];
   }
 
-  /** Advance by one fixed step.
-   * @param {World} world @param {ReadonlySet<string>} keys @param {number} dt @param {boolean} jump @param {boolean} sprint */
-  step(world, keys, dt, jump, sprint = keys.has('ShiftLeft') || keys.has('ShiftRight')) {
+  /** The collision box for the current stance. */
+  get body() {
+    return this.crouching ? CROUCH_BODY : PLAYER_BODY;
+  }
+
+  /** Advance by one fixed step. Crouching overrides sprinting.
+   * @param {World} world @param {ReadonlySet<string>} keys @param {number} dt @param {boolean} jump @param {boolean} sprint
+   * @param {boolean} crouch */
+  step(world, keys, dt, jump, sprint = false, crouch = false) {
+    // Stand up only where there is headroom.
+    if (crouch) this.crouching = true;
+    else if (this.crouching && !collides(world, this.feet, PLAYER_BODY)) this.crouching = false;
+    const body = this.body;
     const forward = Number(keys.has('KeyW')) - Number(keys.has('KeyS'));
     const right = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
     const swimming = world.get(Math.floor(this.feet[0]), Math.floor(this.feet[1] + 0.15), Math.floor(this.feet[2])) === Block.WATER;
-    const speed = (swimming ? (sprint ? 3.9 : 2.9) : (sprint ? 6.1 : 4.1)) * dt /
-      (Math.hypot(forward, right) || 1);
+    const fast = sprint && !this.crouching;
+    const pace = swimming ? (fast ? 3.9 : 2.9) : this.crouching ? CROUCH_SPEED : fast ? SPRINT_SPEED : WALK_SPEED;
+    const speed = pace * dt / (Math.hypot(forward, right) || 1);
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
-    moveAxis(world, this.feet, 0, speed * (forward * sin + right * cos));
-    moveAxis(world, this.feet, 2, speed * (-forward * cos + right * sin));
+    // A crouching player on the ground cannot step off a ledge.
+    const guard = this.crouching && this.grounded && !swimming;
+    for (const [axis, amount] of /** @type {const} */ ([[0, speed * (forward * sin + right * cos)], [2, speed * (-forward * cos + right * sin)]])) {
+      const before = this.feet[axis];
+      moveAxis(world, this.feet, axis, amount, body);
+      if (guard && !supported(world, this.feet, body)) this.feet[axis] = before;
+    }
     if (swimming) {
       // A surface stroke clears a one-block shoreline. Releasing Space lets the player dive.
       const rise = jump || keys.has('Space');
@@ -140,7 +175,7 @@ export class Player {
       if (jump && this.grounded) this.velocityY = 7.2;
       this.velocityY = Math.max(-21, this.velocityY - 20 * dt);
     }
-    const moved = moveAxis(world, this.feet, 1, this.velocityY * dt);
+    const moved = moveAxis(world, this.feet, 1, this.velocityY * dt, body);
     this.grounded = !moved && this.velocityY < 0;
     if (!moved) this.velocityY = 0;
   }

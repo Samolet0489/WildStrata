@@ -239,6 +239,24 @@ The play-test found that a log made two items and left the third unfinished, bec
 
 The preview checks used drag mode with dispatched keyboard events and clicks in the built-in browser pane, at 60 FPS. Not exercised in play: cooking meat or smelting sand and cobblestone, a full result slot, furnaces far from the player, a full inventory when breaking a furnace, the screen at phone widths, the packaged and launcher builds, and native pointer lock. Fuel left burning in a broken furnace is lost. Furnaces do not work while the game is paused or the world is closed, and a burning furnace has no light or animation in the world.
 
+### Milestone 5F · Controls, crouching and dropped items
+
+Implemented on `feature/survival-foundation`. Milestone 5E was verified again before 5F began: its 106 tests passed, and type checking and the production and desktop builds passed at its commit. Terrain v1, block IDs 0–15 and item IDs 256–264 are unchanged. Saves moved to format version 6.
+
+| Acceptance criterion | Result |
+| --- | --- |
+| Shift crouches: the player moves slowly with a lower view, cannot walk off a ledge while standing on it, and stands up again only where there is room. | Pass. In the preview, 0.8 seconds of crouched walking covered 1.04 blocks against 3.35 walking. Tests cover the view height, both ends and both sides of a ledge, falling off once standing, and staying crouched where a standing body would not fit. |
+| Ctrl sprints, and the Toggle sprint setting now applies to Ctrl. A double tap of W sprints until W is released, for hosts where Ctrl+W closes the window. | Pass. In the preview, 0.8 seconds covered 4.88 blocks with Ctrl and 5.02 with a double tap, against 3.35 walking. Two taps 0.4 seconds apart walked. Ctrl with Shift crouched. The toggle setting was not exercised. |
+| E opens and closes the inventory, and I still works. The mouse mines, strikes, places and uses. R still picks a block. | Pass. In the preview, E opened the inventory even with a furnace placed nearby, and a second E closed it. |
+| Q drops one of the held item and Ctrl+Q the whole stack, thrown ahead of the player. Dropped items fall, float in water, can be picked up by walking over them after a short delay, and disappear after five minutes on loaded terrain. Creative players cannot drop items. | Pass. In the preview, Q left 23 dirt and Ctrl+Q emptied the slot. Bricks, dirt and a handle rested on the shaft floor as a cube and an icon, and every item came back after the delay. Tests cover the throw, the landing, the delay, floating, merging, partial pickup into a full inventory, the five-minute limit, and Creative. |
+| Mined blocks, creature meat, furnace contents and collected results that do not fit in the inventory land on the ground instead of being lost. | Pass for mined blocks, bonus drops, creature meat and broken furnaces, by code review and type checking. A furnace result that does not fit stays in the furnace, as before. None of these was exercised in play. |
+| Dropped items persist in saves, stay still while their chunk is unloaded, and are bounded in number. Version 5 and earlier worlds open with none. | Pass. The 5E test world opened from version 5 and saved as version 6 with a brick on the ground, which was picked up after a reload. Tests cover unloaded items, the 512-item limit, round trips with tool wear, and malformed or misplaced records. |
+| Tests, type checking, and production and desktop builds pass. | Pass. 116 tests, including 10 new control and dropped-item tests, both type checks, the Vite build, and the Electron main and preload compile. |
+
+Four movement tests that held Shift to sprint now pass the sprint flag directly, and six save tests moved to format 6. A fully crouched player cannot fit under a whole block where a standing one cannot, so the headroom check matters only partway up or down a block, such as during a fall or a swim.
+
+The preview checks used drag mode with dispatched keyboard events in the built-in browser pane, at 60 FPS, in the 5E test world and a new Survival world with seed 4242. Not exercised in play: the crouch ledge guard, placing against a workbench while crouched, Toggle sprint, items floating in water or despawning, the overflow drops, the 512-item limit, native pointer lock, and the packaged and launcher builds. Ctrl+W still closes a browser tab or the Edge launcher window, and the launcher asks first. Dropped items are drawn with the creature shader, with no lighting of their own.
+
 ### Next milestone proposal
 
-Milestone 5F adds armor and the first hostile creature, an original night stalker that spawns in darkness away from the player and is held back by placed light. It needs a light level for blocks, which a torch would supply, and a craftable armor set to balance damage against.
+Milestone 5G adds armor and the first hostile creature, an original night stalker that spawns in darkness away from the player and is held back by placed light. It needs a light level for blocks, which a torch would supply, and a craftable armor set to balance damage against.

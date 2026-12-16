@@ -4,11 +4,12 @@ import { chunkKey } from './world.js';
 import { HOTBAR_SIZE, INVENTORY_SIZE } from './inventory.js';
 import { FIRST_COOKED, FIRST_FOOD, holdable as holdableItem, maxStack, toolOf } from './items.js';
 import { MAX_FURNACES, validFurnaceRecord } from './furnace.js';
+import { DESPAWN_TIME, MAX_DROPS } from './drops.js';
 import { cellIndex } from './terrain.js';
 
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 /** Older formats this version reads and upgrades in memory. */
-const UPGRADABLE = [1, 2, 3, 4];
+const UPGRADABLE = [1, 2, 3, 4, 5];
 export const TERRAIN_VERSION = 1;
 export const MAX_EDITS = 1_000_000;
 const CHUNK_LIMIT = Math.ceil(MAX_POSITION / CHUNK_SIZE) + 1;
@@ -22,8 +23,10 @@ const CHUNK_LIMIT = Math.ceil(MAX_POSITION / CHUNK_SIZE) + 1;
  * food:number, exhaustion:number}} PlayerState */
 /** @typedef {[number, number, number]} SavedEdit */
 /** @typedef {import('./furnace.js').SavedFurnace} SavedFurnace */
-/** @typedef {{formatVersion:5, terrainVersion:1, info:WorldInfo, terrain:typeof terrainDefaults, mode:GameMode,
- * time:number, dayMinutes:number, player:PlayerState|null, edits:[string, SavedEdit[]][], furnaces:SavedFurnace[]}} Snapshot */
+/** @typedef {import('./drops.js').SavedDrop} SavedDrop */
+/** @typedef {{formatVersion:6, terrainVersion:1, info:WorldInfo, terrain:typeof terrainDefaults, mode:GameMode,
+ * time:number, dayMinutes:number, player:PlayerState|null, edits:[string, SavedEdit[]][], furnaces:SavedFurnace[],
+ * drops:SavedDrop[]}} Snapshot */
 /** @typedef {{info:WorldInfo, mode:GameMode, recovered:boolean} | {id:string, error:string}} WorldListing */
 
 export class InvalidSave extends Error {}
@@ -161,8 +164,8 @@ export function migratePlayerV1({ feet, yaw, pitch, index, slots }) {
 }
 
 /** Validate a stored world. Version 1 worlds are upgraded in memory to Creative worlds. Version 2 worlds, which hold
- * no tools, version 3 worlds, which hold no food or hunger, and version 4 worlds, which hold no furnaces, read as
- * version 5.
+ * no tools, version 3 worlds, which hold no food or hunger, version 4 worlds, which hold no furnaces, and version 5
+ * worlds, which hold no dropped items, read as version 6.
  * @param {unknown} value @param {string} id @returns {Snapshot} */
 export function validateSnapshot(value, id) {
   const save = record(value);
@@ -225,10 +228,30 @@ export function validateSnapshot(value, id) {
     }
   }
   const furnaces = validateFurnaces(save.furnaces, /** @type {number} */ (version), save.edits);
+  const drops = validateDrops(save.drops, /** @type {number} */ (version));
   if (version === 1) {
-    return /** @type {Snapshot} */ (/** @type {unknown} */ ({ ...save, formatVersion: SAVE_VERSION, mode: 'creative', player, furnaces }));
+    return /** @type {Snapshot} */ (/** @type {unknown} */ ({ ...save, formatVersion: SAVE_VERSION, mode: 'creative', player, furnaces, drops }));
   }
-  return /** @type {Snapshot} */ (/** @type {unknown} */ ({ ...save, formatVersion: SAVE_VERSION, player, furnaces }));
+  return /** @type {Snapshot} */ (/** @type {unknown} */ ({ ...save, formatVersion: SAVE_VERSION, player, furnaces, drops }));
+}
+
+/** Validate dropped items. Saves before version 6 have none. @param {unknown} value @param {number} version
+ * @returns {SavedDrop[]} */
+function validateDrops(value, version) {
+  if (version < 6) {
+    if (value !== undefined) throw new InvalidSave('Invalid dropped items.');
+    return [];
+  }
+  if (!Array.isArray(value) || value.length > MAX_DROPS) throw new InvalidSave('Invalid dropped items.');
+  for (const drop of value) {
+    if (!Array.isArray(drop) || drop.length !== 5) throw new InvalidSave('Invalid dropped item.');
+    const [x, y, z, stack, age] = drop;
+    if (!between(x, -MAX_POSITION, MAX_POSITION) || !between(y, 0, HEIGHT + 10) || !between(z, -MAX_POSITION, MAX_POSITION) ||
+        stack === null || !savedStack(stack, version) || !between(age, 0, DESPAWN_TIME) || age === DESPAWN_TIME) {
+      throw new InvalidSave('Invalid dropped item.');
+    }
+  }
+  return /** @type {SavedDrop[]} */ (value);
 }
 
 /** Validate furnace records. Each must sit on an edit that placed a furnace, once. Saves before version 5 have none.
@@ -261,7 +284,7 @@ export function initialSnapshot(info, dayMinutes = 20, mode = 'survival') {
   return {
     formatVersion: SAVE_VERSION, terrainVersion: TERRAIN_VERSION,
     info, terrain: { ...terrainDefaults, seed: info.seed }, mode,
-    time: 0.35, dayMinutes, player: null, edits: [], furnaces: [],
+    time: 0.35, dayMinutes, player: null, edits: [], furnaces: [], drops: [],
   };
 }
 
