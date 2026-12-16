@@ -21,7 +21,10 @@ export const streamingDefaults = Object.freeze({
   meshBudget: 2,
 });
 
-/** Survival balance. Health is in half hearts, and air is in seconds below the surface. */
+/**
+ * Survival balance. Health and food are in half icons, and air is in seconds below the surface.
+ * Activities add exhaustion. Each `exhaustionPerFood` of exhaustion uses up one food point.
+ */
 export const survivalDefaults = Object.freeze({
   maxHealth: 20,
   maxAir: 10,
@@ -30,4 +33,32 @@ export const survivalDefaults = Object.freeze({
   drownDamage: 2,
   regenInterval: 4,
   airRefill: 4,
+  maxFood: 20,
+  /** Health regenerates only at or above this food level. */
+  regenFood: 18,
+  /** Sprinting needs more food than this. */
+  sprintFood: 6,
+  exhaustionPerFood: 4,
+  /** Exhaustion per second while alive, so food runs down slowly even at rest. */
+  restExhaustion: 4 / 75,
+  walkExhaustion: 0.01,
+  sprintExhaustion: 0.06,
+  jumpExhaustion: 0.05,
+  sprintJumpExhaustion: 0.2,
+  mineExhaustion: 0.025,
+  attackExhaustion: 0.1,
+  healExhaustion: 2,
+  /** An empty food meter costs one half heart per interval, down to `starveFloor`. */
+  starveInterval: 4,
+  starveFloor: 1,
+});
+
+/** Passive creature population around the player. Distances are in blocks. */
+export const faunaDefaults = Object.freeze({
+  cap: 10,
+  spawnInterval: 1.5,
+  minSpawnDistance: 18,
+  maxSpawnDistance: 44,
+  /** Creatures farther than this from the player are released. */
+  despawnDistance: 80,
 });

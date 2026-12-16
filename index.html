@@ -48,7 +48,7 @@
           <label>World name <input name="name" required maxlength="60" value="New wilderness"></label>
           <label>Seed <input name="seed" type="number" min="-2147483648" max="2147483647" placeholder="Random if left empty"></label>
           <label>Game mode <select name="mode"><option value="survival" selected>Survival</option><option value="creative">Creative</option></select></label>
-          <p id="mode-description" class="hint">Gather materials by mining, and watch your health and air.</p>
+          <p id="mode-description" class="hint">Gather materials by mining, and watch your health, food and air.</p>
           <label>Day length (minutes) <input name="day" type="number" min="1" max="120" value="20" required></label>
           <div class="row">
             <button class="primary" type="submit">Create World</button>
@@ -123,8 +123,8 @@
                 <div><dt>Look</dt><dd>Mouse or arrows</dd></div>
                 <div><dt>Jump / swim up</dt><dd>Space</dd></div>
                 <div><dt>Sprint</dt><dd>Shift</dd></div>
-                <div><dt>Remove (hold in Survival)</dt><dd>Left click / Q</dd></div>
-                <div><dt>Place / use workbench</dt><dd>Right click / E</dd></div>
+                <div><dt>Remove (hold in Survival) / strike</dt><dd>Left click / Q</dd></div>
+                <div><dt>Place / eat / use workbench</dt><dd>Right click / E</dd></div>
                 <div><dt>Pick block</dt><dd>Middle click / R</dd></div>
                 <div><dt>Select slot</dt><dd>1–9 / wheel</dd></div>
                 <div><dt>Inventory</dt><dd>I</dd></div>
@@ -180,6 +180,7 @@
         <p id="selected" aria-live="polite"></p>
         <div id="vitals" class="vitals" hidden>
           <div id="hearts" class="meter hearts" role="img"></div>
+          <div id="food" class="meter food" role="img"></div>
           <div id="air" class="meter air" role="img" hidden></div>
         </div>
         <div id="slots" class="slots" role="group" aria-label="Building materials"></div>

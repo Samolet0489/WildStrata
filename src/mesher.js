@@ -6,7 +6,7 @@ import { textureUVs } from './textures.js';
 /** @typedef {import('./world.js').Chunk} Chunk */
 /** @typedef {import('./world.js').World} World */
 
-const faces = [
+export const faces = [
   { normal: [1, 0, 0], shade: 0.79, corners: [[1,0,0],[1,1,0],[1,1,1],[1,0,1]] },
   { normal: [-1, 0, 0], shade: 0.94, corners: [[0,0,1],[0,1,1],[0,1,0],[0,0,0]] },
   { normal: [0, 1, 0], shade: 1.06, corners: [[0,1,1],[1,1,1],[1,1,0],[0,1,0]] },
@@ -14,7 +14,7 @@ const faces = [
   { normal: [0, 0, 1], shade: 0.88, corners: [[1,0,1],[1,1,1],[0,1,1],[0,0,1]] },
   { normal: [0, 0, -1], shade: 0.74, corners: [[0,0,0],[0,1,0],[1,1,0],[1,0,0]] },
 ];
-const triangles = [0, 1, 2, 0, 2, 3];
+export const triangles = [0, 1, 2, 0, 2, 3];
 export const VERTEX_SIZE = 6;
 const masksFaces = blocks.map(block => block.id !== Block.AIR && block.opacity === 'opaque');
 

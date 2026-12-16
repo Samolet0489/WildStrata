@@ -116,7 +116,8 @@ export class Renderer {
     this.outline = gl.createBuffer();
     this.crack = gl.createBuffer();
     this.crackStage = -1;
-    if (!atlas || !this.outline || !this.crack) throw new Error('WebGL could not allocate terrain resources.');
+    this.creatures = gl.createBuffer();
+    if (!atlas || !this.outline || !this.crack || !this.creatures) throw new Error('WebGL could not allocate terrain resources.');
     gl.bindTexture(gl.TEXTURE_2D, atlas);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ATLAS_WIDTH, ATLAS_HEIGHT, 0, gl.RGBA, gl.UNSIGNED_BYTE, buildAtlas());
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -145,6 +146,7 @@ export class Renderer {
     this.chunks.clear();
     gl.deleteBuffer(this.outline);
     gl.deleteBuffer(this.crack);
+    gl.deleteBuffer(this.creatures);
     gl.deleteTexture(this.atlas);
     gl.useProgram(null);
     gl.deleteProgram(this.program);
@@ -205,8 +207,10 @@ export class Renderer {
   }
 
   /** @param {Player} player @param {Vec3|null} selected @param {number} radius @param {boolean} underwater
-   * @param {number} crackStage overlay stage on the selected block, or −1 for none */
-  render(player, selected, radius, underwater, resolution = 1, fov = 72, light = defaultLight, crackStage = -1) {
+   * @param {number} crackStage overlay stage on the selected block, or −1 for none
+   * @param {{normal:Float32Array, hurt:Float32Array}|null} creatures camera-relative creature triangles */
+  render(player, selected, radius, underwater, resolution = 1, fov = 72, light = defaultLight, crackStage = -1,
+    creatures = null) {
     const { gl, canvas, uniforms } = this;
     const ratio = Math.min(window.devicePixelRatio || 1, 2) * resolution;
     const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
@@ -268,6 +272,20 @@ export class Renderer {
       if (mesh.translucent) {
         mesh.depth = x * direction[0] + z * direction[2];
         transparent.push(mesh);
+      }
+    }
+    if (creatures && this.creatures) {
+      gl.uniform3f(offset, 0, 0, 0);
+      // Hurt creatures flash red through a stronger red tint.
+      for (const [mesh, hurt] of /** @type {[Float32Array, boolean][]} */ ([[creatures.normal, false], [creatures.hurt, true]])) {
+        const count = mesh.length / VERTEX_SIZE;
+        if (!count) continue;
+        if (hurt) gl.uniform3f(tint, light.tint[0] * 1.7, light.tint[1] * 0.55, light.tint[2] * 0.5);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.creatures);
+        gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.DYNAMIC_DRAW);
+        this.draw(this.creatures, gl.TRIANGLES, count);
+        vertices += count;
+        if (hurt) gl.uniform3fv(tint, light.tint);
       }
     }
     transparent.sort(farthestFirst);

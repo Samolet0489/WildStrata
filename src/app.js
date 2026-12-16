@@ -346,7 +346,7 @@ export function runApp(startSession) {
   creation.addEventListener('change', () => {
     element('mode-description').textContent = new FormData(creation).get('mode') === 'creative'
       ? 'Build with unlimited materials. Blocks break instantly and nothing can harm you.'
-      : 'Gather materials by mining, and watch your health and air.';
+      : 'Gather materials by mining, and watch your health, food and air.';
   });
   settingsForm.addEventListener('submit', event => event.preventDefault());
   settingsForm.addEventListener('change', event => {

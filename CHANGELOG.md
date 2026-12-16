@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased · Milestone 5D
+
+- Added a food meter to Survival. Moving, sprinting, jumping, mining, striking and healing use up food, health regenerates only while the meter is nearly full, sprinting stops when it is low, and an empty meter wears health down to half a heart.
+- Added wild berries from leaves, and raw haunches and raw fowl from creatures. Use a held food with the place control to eat it.
+- Added two original passive creatures, the mossback and the pebblefowl, with their own models and textures. They spawn near the player by biome, wander, climb single blocks, avoid drops, float in water, and flee when struck.
+- The remove control now strikes a targeted creature. Picks hit harder and wear with each strike. Defeated creatures drop meat into the inventory.
+- Moved saves to format version 4 for food and hunger. Version 1–3 worlds open with a full food meter and are written as version 4 on their next save.
+- Added facing angles and the nearest creature to the diagnostics overlay.
+
 ## Unreleased · Milestone 5C
 
 - Added crafting from the inventory screen: oak planks, handles and a workbench anywhere, and timber, stone and copper picks at a placed workbench.

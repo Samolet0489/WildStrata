@@ -2,11 +2,11 @@ import { Block, getBlock } from './blocks.js';
 import { CHUNK_SIZE, HEIGHT, MAX_POSITION, survivalDefaults, terrainDefaults } from './settings.js';
 import { chunkKey } from './world.js';
 import { HOTBAR_SIZE, INVENTORY_SIZE } from './inventory.js';
-import { holdable as holdableItem, maxStack, toolOf } from './items.js';
+import { FIRST_FOOD, holdable as holdableItem, maxStack, toolOf } from './items.js';
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 /** Older formats this version reads and upgrades in memory. */
-const UPGRADABLE = [1, 2];
+const UPGRADABLE = [1, 2, 3];
 export const TERRAIN_VERSION = 1;
 export const MAX_EDITS = 1_000_000;
 const CHUNK_LIMIT = Math.ceil(MAX_POSITION / CHUNK_SIZE) + 1;
@@ -16,9 +16,10 @@ const CHUNK_LIMIT = Math.ceil(MAX_POSITION / CHUNK_SIZE) + 1;
 /** @typedef {import('./inventory.js').GameMode} GameMode */
 /** @typedef {import('./inventory.js').SavedStack} SavedStack */
 /** @typedef {{feet:Vec3, yaw:number, pitch:number, index:number, slots:number[]}} PlayerStateV1 */
-/** @typedef {{feet:Vec3, yaw:number, pitch:number, index:number, slots:SavedStack[], health:number, air:number}} PlayerState */
+/** @typedef {{feet:Vec3, yaw:number, pitch:number, index:number, slots:SavedStack[], health:number, air:number,
+ * food:number, exhaustion:number}} PlayerState */
 /** @typedef {[number, number, number]} SavedEdit */
-/** @typedef {{formatVersion:3, terrainVersion:1, info:WorldInfo, terrain:typeof terrainDefaults, mode:GameMode,
+/** @typedef {{formatVersion:4, terrainVersion:1, info:WorldInfo, terrain:typeof terrainDefaults, mode:GameMode,
  * time:number, dayMinutes:number, player:PlayerState|null, edits:[string, SavedEdit[]][]}} Snapshot */
 /** @typedef {{info:WorldInfo, mode:GameMode, recovered:boolean} | {id:string, error:string}} WorldListing */
 
@@ -70,7 +71,7 @@ const LEGACY_BLOCKS = Block.WATER;
 /** @param {unknown} material @param {unknown} version */
 function materialId(material, version = SAVE_VERSION) {
   return typeof material === 'number' && Boolean(getBlock(material)) && material !== Block.BEDROCK &&
-    (version === SAVE_VERSION || material <= LEGACY_BLOCKS);
+    (/** @type {number} */ (version) >= 3 || material <= LEGACY_BLOCKS);
 }
 
 /** @param {unknown} value */
@@ -102,28 +103,42 @@ function validatePlayerV1(value) {
   return /** @type {PlayerStateV1} */ (/** @type {unknown} */ (player));
 }
 
+/** Whether a save of this version could hold an item. Version 2 saves hold only blocks, and version 3 saves no food.
+ * @param {number} id @param {number} version */
+function knownItem(id, version) {
+  if (version < 3) return holdable(id);
+  return holdableItem(id) && (version >= 4 || id < FIRST_FOOD);
+}
+
 /** A saved stack: [block or item, count], or [tool, 1, wear] with wear below its durability.
- * Version 2 saves hold only blocks. @param {unknown} slot @param {number} version */
+ * @param {unknown} slot @param {number} version */
 function savedStack(slot, version) {
   if (slot === null) return true;
   if (!Array.isArray(slot)) return false;
   const [id, count, wear] = slot;
-  if (typeof id !== 'number' || !Number.isInteger(count) || !(version >= 3 ? holdableItem(id) : holdable(id))) return false;
+  if (typeof id !== 'number' || !Number.isInteger(count) || !knownItem(id, version)) return false;
   const tool = toolOf(id);
   if (tool) return slot.length === 3 && count === 1 && Number.isInteger(wear) && between(wear, 0, tool.durability - 1);
   return slot.length === 2 && between(count, 1, maxStack(id));
 }
 
-/** @param {unknown} value @param {number} version @returns {PlayerState} */
+/** Validate a saved player. Players from version 3 and earlier, which had no hunger, get a full food meter.
+ * @param {unknown} value @param {number} version @returns {PlayerState} */
 function validatePlayer(value, version) {
   const player = record(value);
-  const { slots, health, air } = player;
+  const { slots, health, air, food, exhaustion } = player;
+  const { maxHealth, maxAir, maxFood, exhaustionPerFood } = survivalDefaults;
+  const hunger = version >= 4
+    ? between(food, 0, maxFood) && Number.isInteger(food) && between(exhaustion, 0, exhaustionPerFood) &&
+      exhaustion !== exhaustionPerFood
+    : food === undefined && exhaustion === undefined;
   if (!validatePose(player) || !Array.isArray(slots) || slots.length !== INVENTORY_SIZE ||
       !Array.from(slots).every(slot => savedStack(slot, version)) ||
-      !between(health, 1, survivalDefaults.maxHealth) || !Number.isInteger(health) ||
-      !between(air, 0, survivalDefaults.maxAir)) {
+      !between(health, 1, maxHealth) || !Number.isInteger(health) ||
+      !between(air, 0, maxAir) || !hunger) {
     throw new InvalidSave('Invalid player state.');
   }
+  if (version < 4) return /** @type {PlayerState} */ (/** @type {unknown} */ ({ ...player, food: maxFood, exhaustion: 0 }));
   return /** @type {PlayerState} */ (/** @type {unknown} */ (player));
 }
 
@@ -134,11 +149,12 @@ export function migratePlayerV1({ feet, yaw, pitch, index, slots }) {
     feet: [...feet], yaw, pitch, index,
     slots: [...slots.map(id => /** @type {SavedStack} */ ([id, 1])), ...Array(INVENTORY_SIZE - HOTBAR_SIZE).fill(null)],
     health: survivalDefaults.maxHealth, air: survivalDefaults.maxAir,
+    food: survivalDefaults.maxFood, exhaustion: 0,
   };
 }
 
-/** Validate a stored world. Version 1 worlds are upgraded in memory to Creative worlds, and version 2
- * worlds, which hold no tools, read as version 3.
+/** Validate a stored world. Version 1 worlds are upgraded in memory to Creative worlds. Version 2
+ * worlds, which hold no tools, and version 3 worlds, which hold no food or hunger, read as version 4.
  * @param {unknown} value @param {string} id @returns {Snapshot} */
 export function validateSnapshot(value, id) {
   const save = record(value);
@@ -203,7 +219,7 @@ export function validateSnapshot(value, id) {
   if (version === 1) {
     return /** @type {Snapshot} */ (/** @type {unknown} */ ({ ...save, formatVersion: SAVE_VERSION, mode: 'creative', player }));
   }
-  return /** @type {Snapshot} */ (/** @type {unknown} */ ({ ...save, formatVersion: SAVE_VERSION }));
+  return /** @type {Snapshot} */ (/** @type {unknown} */ ({ ...save, formatVersion: SAVE_VERSION, player }));
 }
 
 /** @param {WorldInfo} info @param {number} dayMinutes @param {GameMode} mode @returns {Snapshot} */

@@ -1,13 +1,15 @@
 import { FIXED_STEP, MAX_FRAME_TIME, Player, editBlock } from './player.js';
 import { Renderer } from './renderer.js';
 import { Block, blocks, placeable } from './blocks.js';
-import { getItem, itemName, toolOf } from './items.js';
+import { attackOf, countName, foodOf, getItem, itemName, toolOf } from './items.js';
 import { blocker, craft, describeInputs, recipes } from './recipes.js';
 import { HOTBAR_SIZE, INVENTORY_SIZE, Inventory, creativePalette } from './inventory.js';
-import { Mining, Vitals, harvest } from './survival.js';
-import { survivalDefaults } from './settings.js';
+import { Mining, Vitals, eat, harvest } from './survival.js';
+import { CHUNK_SIZE, survivalDefaults } from './settings.js';
+import { Fauna } from './creatures.js';
+import { buildCreatureMeshes } from './creature-models.js';
 import { TILE_SIZE, texturePixels } from './textures.js';
-import { World, chunkCoord, chunkKey, pickBlock } from './world.js';
+import { REACH, World, chunkCoord, chunkKey, pickBlock } from './world.js';
 import { Terrain } from './terrain.js';
 import { collectEdits, restoreEdits } from './save-format.js';
 import { SaveQueue, autosaveDue } from './save-queue.js';
@@ -41,6 +43,7 @@ function startSession(snapshot, settings, callbacks) {
   const vitalsView = element('vitals');
   const hearts = element('hearts');
   const airView = element('air');
+  const foodView = element('food');
   const hurt = element('hurt');
   const storageGrid = element('inventory-storage');
   const hotbarGrid = element('inventory-hotbar');
@@ -55,6 +58,7 @@ function startSession(snapshot, settings, callbacks) {
   let inventory = new Inventory(snapshot.mode);
   const vitals = new Vitals();
   const mining = new Mining();
+  const fauna = new Fauna();
   restoreEdits(world, snapshot.edits);
   if (snapshot.player) {
     player.feet = [...snapshot.player.feet];
@@ -96,6 +100,8 @@ function startSession(snapshot, settings, callbacks) {
   let redraw = true;
   let breaking = false;
   let digSound = 0;
+  /** Seconds until the held break control can strike a creature again. */
+  let attackCooldown = 0;
   let vitalsShown = '';
   /** @type {number|null} */
   let heldSlot = null;
@@ -286,7 +292,7 @@ function startSession(snapshot, settings, callbacks) {
     vitalsView.hidden = !survival;
     if (!survival) return;
     const bubbles = Math.ceil(vitals.air / survivalDefaults.maxAir * 10);
-    const key = vitals.health + ':' + bubbles;
+    const key = vitals.health + ':' + bubbles + ':' + vitals.food;
     if (key === vitalsShown) return;
     vitalsShown = key;
     const heartCount = survivalDefaults.maxHealth / 2;
@@ -297,6 +303,15 @@ function startSession(snapshot, settings, callbacks) {
       return icon;
     }));
     hearts.setAttribute('aria-label', 'Health ' + vitals.health / 2 + ' of ' + heartCount + ' hearts');
+    const foodCount = survivalDefaults.maxFood / 2;
+    foodView.replaceChildren(...Array.from({ length: foodCount }, (_, index) => {
+      const icon = document.createElement('i');
+      const left = vitals.food - index * 2;
+      icon.className = left >= 2 ? 'full' : left === 1 ? 'half' : 'empty';
+      return icon;
+    }));
+    foodView.classList.toggle('starving', vitals.food === 0);
+    foodView.setAttribute('aria-label', 'Food ' + vitals.food / 2 + ' of ' + foodCount);
     airView.hidden = bubbles >= 10;
     airView.replaceChildren(...Array.from({ length: 10 }, (_, index) => {
       const icon = document.createElement('i');
@@ -391,7 +406,7 @@ function startSession(snapshot, settings, callbacks) {
     saver.mark();
   }
 
-  /** The place control: use a targeted workbench in Survival, otherwise place the selected block. */
+  /** The place control: use a targeted workbench in Survival, eat held food, or place the selected block. */
   function use() {
     const hit = pickBlock(world, player.eye, player.direction);
     if (survival && hit?.material === Block.WORKBENCH) {
@@ -399,7 +414,44 @@ function startSession(snapshot, settings, callbacks) {
       return;
     }
     const material = inventory.selected;
+    if (survival && foodOf(material)) {
+      const result = eat(inventory, vitals);
+      if (result === 'full') callbacks.message('You are not hungry.');
+      else if (result === 'ate') {
+        audio.play('eat');
+        saver.mark();
+        showSelection();
+        showVitals();
+      }
+      return;
+    }
     if (placeable(material)) edit(material);
+  }
+
+  /** The creature the crosshair is on within reach, unless a block is in front of it. */
+  function targetCreature() {
+    const reach = fauna.pick(player.eye, player.direction, REACH);
+    if (!reach) return null;
+    return pickBlock(world, player.eye, player.direction, reach.distance) ? null : reach.creature;
+  }
+
+  /** Strike a creature with the held item, and collect its drop if it is defeated.
+   * @param {import('./creatures.js').Creature} creature */
+  function strike(creature) {
+    const held = inventory.selected;
+    const result = fauna.strike(creature, attackOf(held), player.feet);
+    audio.play('strike');
+    if (survival) {
+      vitals.exert(survivalDefaults.attackExhaustion);
+      if (toolOf(held) && inventory.wearSelected()) callbacks.message('Your ' + itemName(held).toLowerCase() + ' broke.');
+    }
+    if (result.drop && survival) {
+      const lost = inventory.add(result.drop.id, result.drop.count);
+      if (lost) callbacks.message('Inventory full. ' + countName(result.drop.id, lost) + ' could not be collected.');
+      else audio.play('pickup');
+    }
+    saver.mark();
+    showSelection();
   }
 
   /** Remove (air) or place a material at the target. In Survival, removing starts timed mining.
@@ -407,6 +459,11 @@ function startSession(snapshot, settings, callbacks) {
   function edit(material) {
     if (material === Block.AIR && survival) {
       breaking = true;
+      return;
+    }
+    const creature = material === Block.AIR ? targetCreature() : null;
+    if (creature) {
+      strike(creature);
       return;
     }
     const hit = pickBlock(world, player.eye, player.direction);
@@ -586,8 +643,20 @@ function startSession(snapshot, settings, callbacks) {
     }
   }
 
-  /** Advance Survival mining while the break control is held. @param {number} dt */
+  /** Advance Survival mining while the break control is held. A creature in front of the block is struck
+   * instead, at most once per cooldown. @param {number} dt */
   function mine(dt) {
+    attackCooldown = Math.max(0, attackCooldown - dt);
+    const creature = breaking ? targetCreature() : null;
+    if (creature) {
+      mining.reset();
+      digSound = 0;
+      if (attackCooldown <= 0) {
+        attackCooldown = 0.45;
+        strike(creature);
+      }
+      return;
+    }
     const hit = breaking ? pickBlock(world, player.eye, player.direction) : null;
     if (hit && Number.isFinite(blocks[hit.material].hardness)) {
       digSound += dt;
@@ -602,10 +671,15 @@ function startSession(snapshot, settings, callbacks) {
     const result = harvest(world, broken, inventory);
     if (!result) return;
     saver.mark();
+    vitals.exert(survivalDefaults.mineExhaustion);
     audio.play('break');
     if (result.drop !== Block.AIR && !result.lost) audio.play('pickup');
     if (result.lost) callbacks.message('Inventory full. The ' + itemName(result.drop).toLowerCase() + ' was lost.');
-    else if (result.unsuited) {
+    else if (result.bonusLost) callbacks.message('Inventory full. The ' + itemName(result.bonus).toLowerCase() + ' were lost.');
+    else if (result.bonus !== Block.AIR) {
+      audio.play('pickup');
+      callbacks.message('Found ' + itemName(result.bonus).toLowerCase() + '.');
+    } else if (result.unsuited) {
       const block = blocks[broken.material];
       callbacks.message(block.name + (block.tier > 1 ? ' needs a stone pick or better' : ' needs a pick') + ' to collect.');
     }
@@ -613,6 +687,22 @@ function startSession(snapshot, settings, callbacks) {
       callbacks.message('Your ' + itemName(held).toLowerCase() + ' broke.');
     }
     showSelection();
+  }
+
+  /** Diagnostics line naming the nearest creature and where it is. */
+  function nearestCreature() {
+    let best = null;
+    let distance = Infinity;
+    for (const creature of fauna.creatures) {
+      const away = Math.hypot(creature.feet[0] - player.feet[0], creature.feet[2] - player.feet[2]);
+      if (away < distance) {
+        best = creature;
+        distance = away;
+      }
+    }
+    if (!best) return 'Nearest creature —';
+    return 'Nearest ' + best.species.name + ' ' + best.feet.map(value => value.toFixed(1)).join(' / ') +
+      ' · ' + distance.toFixed(1) + ' blocks · ' + best.health + ' health';
   }
 
   /** @param {number} time */
@@ -648,12 +738,18 @@ function startSession(snapshot, settings, callbacks) {
         const lookX = Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft'));
         const lookY = Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp'));
         if (lookX || lookY) look(lookX * 6, lookY * 6);
-        const sprint = settings.toggleSprint ? sprinting : keys.has('ShiftLeft') || keys.has('ShiftRight');
+        const sprint = (settings.toggleSprint ? sprinting : keys.has('ShiftLeft') || keys.has('ShiftRight')) &&
+          (!survival || vitals.canSprint);
         const [oldX, , oldZ] = player.feet;
         const wasGrounded = player.grounded;
         if (jump && wasGrounded) audio.play('jump');
         player.step(world, keys, FIXED_STEP, jump, sprint);
         if (survival) {
+          const {
+            walkExhaustion, sprintExhaustion, jumpExhaustion, sprintJumpExhaustion,
+          } = survivalDefaults;
+          vitals.exert(Math.hypot(player.feet[0] - oldX, player.feet[2] - oldZ) * (sprint ? sprintExhaustion : walkExhaustion));
+          if (jump && wasGrounded) vitals.exert(sprint ? sprintJumpExhaustion : jumpExhaustion);
           const harm = vitals.step(player, world, FIXED_STEP);
           if (harm) {
             audio.play('hurt');
@@ -685,6 +781,7 @@ function startSession(snapshot, settings, callbacks) {
         accumulator -= FIXED_STEP;
       }
       if (survival) mine(Math.min(frameMs, 250) / 1000);
+      fauna.update(world, player.feet, Math.min(frameMs, 250) / 1000);
     }
     if (!savesPending && saver.dirty && autosaveDue(time, lastAttempt, settings.autosave)) void save().catch(() => {});
     if (!streaming) return;
@@ -705,7 +802,7 @@ function startSession(snapshot, settings, callbacks) {
       lastSkyUpdate = time;
     }
     renderer.render(player, target, settings.radius, underwater, settings.resolution, settings.fov, light,
-      playing ? mining.stage : -1);
+      playing ? mining.stage : -1, buildCreatureMeshes(fauna.creatures, eye, settings.radius * CHUNK_SIZE));
     if (!playing) {
       sampleStart = time;
       frames = 0;
@@ -719,10 +816,13 @@ function startSession(snapshot, settings, callbacks) {
       debug.textContent = [
         'WildStrata v0.1.0 · ' + snapshot.info.name,
         fps.textContent + ' · ' + mean.toFixed(1) + ' ms avg · ' + slowest.toFixed(1) + ' ms max',
-        'XYZ ' + x.toFixed(2) + ' / ' + y.toFixed(2) + ' / ' + z.toFixed(2),
+        'XYZ ' + x.toFixed(2) + ' / ' + y.toFixed(2) + ' / ' + z.toFixed(2) + ' · Facing ' +
+          player.yaw.toFixed(2) + ' / ' + player.pitch.toFixed(2),
         'Chunk ' + chunkCoord(x) + ' / ' + chunkCoord(z) + ' · ' + world.terrain.column(Math.floor(x), Math.floor(z)).biome,
         'Seed ' + snapshot.info.seed + ' · Radius ' + settings.radius + ' · Time ' + worldTime.toFixed(4),
-        'Loaded ' + world.chunks.size + ' · Generation ' + world.pendingGeneration + ' · Mesh ' + world.dirtyMeshes.size,
+        'Loaded ' + world.chunks.size + ' · Generation ' + world.pendingGeneration + ' · Mesh ' + world.dirtyMeshes.size +
+          ' · Creatures ' + fauna.creatures.length,
+        nearestCreature(),
         'Drawn triangles ' + renderer.triangles.toLocaleString(),
         saveStatus + (saver.dirty ? ' · Unsaved progress' : '') + ' · Last save ' +
           (saver.lastSaved ? new Date(saver.lastSaved).toLocaleTimeString() : snapshot.info.lastPlayedAt ?? '—'),
@@ -752,6 +852,7 @@ function startSession(snapshot, settings, callbacks) {
       clearTimeout(selectionTimer);
       cancelAnimationFrame(animation);
       renderer.dispose();
+      fauna.clear();
       world.chunks.clear();
       world.dirtyMeshes.clear();
       world.modifications.clear();
@@ -762,6 +863,7 @@ function startSession(snapshot, settings, callbacks) {
       inventoryTitle.textContent = 'Inventory';
       hearts.replaceChildren();
       airView.replaceChildren();
+      foodView.replaceChildren();
       vitalsView.hidden = true;
       debug.textContent = '';
     },

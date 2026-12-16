@@ -2,7 +2,7 @@
 
 **Explore. Shape. Create.**
 
-WildStrata is an independent first-person voxel sandbox for Windows. Explore seed-generated plains, forests, mountains, deserts, and coastlines. In Survival, mine the land for materials, craft a workbench and picks, and stay clear of long falls and deep water. In Creative, build or excavate with an unlimited supply of materials. Worlds, player progress, and settings are saved locally.
+WildStrata is an independent first-person voxel sandbox for Windows. Explore seed-generated plains, forests, mountains, deserts, and coastlines. In Survival, mine the land for materials, craft a workbench and picks, hunt for food among the mossbacks and pebblefowl, and stay clear of long falls and deep water. In Creative, build or excavate with an unlimited supply of materials. Worlds, player progress, and settings are saved locally.
 
 ![The view from a rocky ridge over a forest and coastline in WildStrata](docs/screenshots/ridge.png)
 
@@ -34,8 +34,8 @@ Choose **Create World**, enter a name, and leave the seed blank for a random wor
 | Mouse or arrow keys | Look |
 | Space | Jump or swim upward |
 | Shift | Sprint or swim faster |
-| Left click or Q | Remove the targeted block. Hold in Survival. |
-| Right click or E | Place at the targeted face. In Survival, use a targeted workbench. |
+| Left click or Q | Remove the targeted block, or strike the targeted creature. Hold in Survival. |
+| Right click or E | Place at the targeted face. In Survival, eat held food or use a targeted workbench. |
 | Middle click or R | Pick the targeted material |
 | 1–9 or wheel | Select a hotbar slot |
 | I | Open or close the inventory |
@@ -47,7 +47,7 @@ If a host declines pointer capture, drag the view or use the arrow keys. In Surv
 
 ## Survival and Creative
 
-Survival players start with an empty 36-slot inventory: a nine-slot hotbar and a 27-slot backpack. Stacks hold up to 64 blocks, and placing a block uses one. Hold the remove control to mine. A crack overlay shows progress, and each material has its own breaking time. Bedrock cannot be broken. Broken blocks go straight into the inventory, hotbar first. Grass yields dirt, stone yields cobblestone, glass yields nothing, and leaves yield a leaf block one time in four. If the inventory is full, the drop is lost and a notice appears.
+Survival players start with an empty 36-slot inventory: a nine-slot hotbar and a 27-slot backpack. Stacks hold up to 64 blocks, and placing a block uses one. Hold the remove control to mine. A crack overlay shows progress, and each material has its own breaking time. Bedrock cannot be broken. Broken blocks go straight into the inventory, hotbar first. Grass yields dirt, stone yields cobblestone, glass yields nothing, and leaves yield a leaf block one time in four and wild berries about one time in eight. If the inventory is full, the drop is lost and a notice appears.
 
 Stone, cobblestone, bricks and copper need a pick. By hand they take five times longer and drop nothing. Any pick collects stone, cobblestone and bricks. Copper needs a stone or copper pick. The pick in the selected hotbar slot speeds up these blocks: a timber pick halves their time, a stone pick cuts it to a third, and a copper pick to under a quarter. Each of these blocks uses up one of the pick's uses: 48 for timber, 120 for stone and 260 for copper. A bar under the slot shows what is left, and the pick disappears when it wears out. Other blocks break at the same speed with or without a pick and do not wear it.
 
@@ -66,9 +66,27 @@ The inventory screen lists every recipe, what it uses, and whether it is ready. 
 
 Place a workbench, then use it with the place control to open the workbench screen, where pick recipes are available. A new Survival player can punch logs, make planks, handles and a workbench, then a timber pick, and work up to stone and copper.
 
-Health is shown as ten hearts. A fall of more than three blocks costs one half heart for each further block, and landing in water is safe. Below the surface, the air meter lasts 10 seconds, then drowning costs one heart each second. Health returns at one half heart every four seconds while the player has air. When health runs out, the player returns to the world spawn with the inventory intact.
+Health is shown as ten hearts. A fall of more than three blocks costs one half heart for each further block, and landing in water is safe. Below the surface, the air meter lasts 10 seconds, then drowning costs one heart each second. When health runs out, the player returns to the world spawn with the inventory intact and a full food meter.
 
-In the inventory, select a stack, then select another slot to move it, swap the two, or combine matching stacks. Creative players have unlimited blocks, break blocks instantly, and take no damage. They do not craft or use picks. The Creative inventory lists every placeable material, including the workbench. Select a hotbar slot, then choose a material for it.
+### Food and hunger
+
+The food meter under the hearts has ten icons. It runs down slowly even at rest, about one half icon every 75 seconds, and faster while walking, sprinting, jumping, mining, striking creatures and healing. Health returns at one half heart every four seconds while the player has air and the meter is at nine icons or more, and each half heart healed costs food. Sprinting stops at three icons or fewer. An empty meter costs one half heart every four seconds, down to half a heart, but never knocks the player out.
+
+Select a food in the hotbar and use the place control to eat it. Food is eaten only when the meter is not full.
+
+| Food | Restores | Source |
+| --- | --- | --- |
+| Wild berries | 1 icon | Leaves, about one time in eight |
+| Raw fowl | 1½ icons | Pebblefowl |
+| Raw haunch | 2 icons | Mossbacks, one or two each |
+
+### Creatures
+
+Two original, passive creatures live on the surface. Mossbacks are stocky, shaggy grazers with moss growing on their backs, found on grassland and in forests. Pebblefowl are small, speckled ground birds that blend in with gravel, found on plains, mountains and sand. Up to ten creatures spawn on loaded terrain 18–44 blocks from the player. They wander, step up single blocks, turn back at drops deeper than three blocks, and float in water. They are released when their chunk unloads, when they are more than 80 blocks away, or when the world closes, and they are not saved.
+
+The remove control strikes the creature under the crosshair when it is nearer than any block, once every 0.45 seconds while held. A hand or a held item deals 2 damage, and timber, stone and copper picks deal 3, 4 and 5, each strike using one of the pick's uses. A mossback takes 8 damage and a pebblefowl 4. Struck creatures flash red, are knocked back and flee. A defeated creature's meat goes straight into the inventory. In Creative, creatures can be struck but drop nothing.
+
+In the inventory, select a stack, then select another slot to move it, swap the two, or combine matching stacks. Creative players have unlimited blocks, break blocks instantly, and take no damage. They do not craft, use picks, or get hungry. The Creative inventory lists every placeable material, including the workbench. Select a hotbar slot, then choose a material for it.
 
 If graphics are interrupted, play pauses while WildStrata waits for the graphics context to return. You can resume once nearby meshes have been rebuilt, or save from the pause menu. If a saved position intersects solid terrain, WildStrata moves the player up to the first clear position and preserves the blocks.
 
@@ -79,11 +97,11 @@ Electron resolves the data directory with `app.getPath('userData')`, typically `
 | Path inside user data | Contents |
 | --- | --- |
 | `settings.json` | Graphics, controls, audio, fullscreen and autosave interval |
-| `worlds/<uuid>/world.json` | World metadata, game mode, terrain v1 configuration, clock, player position, inventory and tool wear, health and air, and sparse edits |
+| `worlds/<uuid>/world.json` | World metadata, game mode, terrain v1 configuration, clock, player position, inventory and tool wear, health, air and food, and sparse edits |
 | `worlds/<uuid>/world.bak.json` | Previous complete, validated snapshot |
 | `deleted-worlds/` | Worlds removed from the in-game list |
 
-Autosave defaults to 60 seconds and can be changed in **Settings**. Use **Save World**, **Save and Quit to Main Menu**, or **Quit Game** from pause. Closing the desktop window also requests a save before exit. A failed write leaves the game open with the in-memory changes available for a retry. If the primary snapshot is damaged and its backup validates, the game opens the backup and displays a recovery notice. Saves use format version 3, which adds tools with their wear, handles and the workbench. Version 2 worlds open unchanged. Version 1 worlds from WildStrata 0.1.0 open as Creative worlds with their hotbar materials and edits. Both are written as version 3 on the next save, so older versions of the game cannot open them afterwards. Saves from unsupported versions display an incompatibility error.
+Autosave defaults to 60 seconds and can be changed in **Settings**. Use **Save World**, **Save and Quit to Main Menu**, or **Quit Game** from pause. Closing the desktop window also requests a save before exit. A failed write leaves the game open with the in-memory changes available for a retry. If the primary snapshot is damaged and its backup validates, the game opens the backup and displays a recovery notice. Saves use format version 4, which adds food items and the food meter. Version 3 worlds open with a full food meter, and version 2 worlds open unchanged. Version 1 worlds from WildStrata 0.1.0 open as Creative worlds with their hotbar materials and edits. All are written as version 4 on the next save, so older versions of the game cannot open them afterwards. Saves from unsupported versions display an incompatibility error.
 
 To recover a deleted desktop world manually, close the game, then move its directory from `deleted-worlds/` to `worlds/` using the original 36-character UUID as the directory name. Keep separate copies of important worlds before changing save files. The browser preview stores its own worlds in browser storage.
 
@@ -123,6 +141,7 @@ pnpm exec electron-builder --win msi portable --x64 --publish never --config ele
 - GPU buffers stay in the renderer and are released on eviction or when leaving a world. Face neighbors are invalidated on seam edits, arrival, and eviction. The client owns keyboard and pointer handling and disposes of session listeners and the animation loop on return to the menu.
 - The sandboxed renderer can access only the preload's world, settings, and window operations. The Electron main process validates both IPC origin and data. Packaged assets load from a private application protocol with a restrictive content policy. The main process serializes file operations, flushes each temporary snapshot, and atomically replaces the primary file.
 - Inventory, mining progress, drops, health and air live in DOM-free modules (`src/inventory.js` and `src/survival.js`) and advance with the 120 Hz physics step. Items that are not blocks, such as picks and handles, are defined in `src/items.js` with IDs from 256, so they never collide with block IDs. Recipes are data in `src/recipes.js`. The client only maps input and draws the HUD. The renderer draws the crack overlay from atlas tiles on the targeted block.
+- Creatures live in `src/creatures.js`, which spawns, moves and releases them with the same collision as the player, so they never enter unloaded terrain. They step at a fixed 60 Hz. `src/creature-models.js` turns them into camera-relative box triangles on the CPU each frame, and the renderer draws these from one dynamic buffer after the terrain. Hunger and eating live in `src/survival.js` beside health and air.
 - The clock changes sky, fog and voxel face lighting without dynamic shadows. Footsteps, building, water and interface sounds are synthesized locally with Web Audio.
 
 ## Verification
@@ -132,11 +151,12 @@ See the [roadmap](ROADMAP.md) for acceptance results and the [Milestone 5A regre
 1. Enter a new world and use F3 to watch the initial generation and mesh queues drain. Walk, sprint, jump, and exit water with Space. Try both mouse edits and the Q/E/R bindings.
 2. In a Survival world, hold Q on grass and stone and check the crack overlay, the dirt and cobblestone drops, and the stack counts. Place blocks until a stack empties. Open the inventory with I and move, swap and combine stacks. Swim into deep water west of the spawn, let the air run out, and check the death screen, the respawn and the kept inventory. Create a Creative world and check instant breaking, unlimited placing and the material palette.
 3. In a Survival world, cut a tree, then craft planks, handles and a workbench. Place and use the workbench, craft a timber pick, and check that stone now drops cobblestone faster and the wear bar shrinks. Make a stone pick and mine copper. Check that stone mined by hand drops nothing.
-4. Place and remove blocks around a chunk seam. Travel beyond the unload radius, return, and verify the edits. Save, close, and reload to check the terrain, time, player position and hotbar.
-5. Create a second world with a different seed. Return to the first and verify their edits stay separate. Change a setting, restart, and check that it persists.
-6. Verify Escape, focus loss, resume, window resizing, fullscreen, and save-before-close. Check that confirming deletion moves the selected world's files and canceling leaves it available.
+4. In a Survival world, press F3 and watch the creature count rise to ten, and the nearest creature's position. Walk to a mossback and strike it with a pick: check the red flash, the knock-back, the flight, the wear, and the raw haunch. Sprint and jump until the food meter drops, then eat. Mine leaves until wild berries appear. Open a Creative world and check that the vitals are hidden and creatures still spawn.
+5. Place and remove blocks around a chunk seam. Travel beyond the unload radius, return, and verify the edits. Save, close, and reload to check the terrain, time, player position and hotbar.
+6. Create a second world with a different seed. Return to the first and verify their edits stay separate. Change a setting, restart, and check that it persists.
+7. Verify Escape, focus loss, resume, window resizing, fullscreen, and save-before-close. Check that confirming deletion moves the selected world's files and canceling leaves it available.
 
-Known limits include chunk-level transparency sorting where glass and water overlap, a cap of one million sparse edits per world and 64 MiB per save file, and one retained previous save per world. The browser preview uses browser storage and its quota. Performance depends on GPU, display refresh, draw distance and resolution scaling.
+Known limits include chunk-level transparency sorting where glass and water overlap, small dark triangles that can appear on some sand surfaces, a cap of one million sparse edits per world and 64 MiB per save file, and one retained previous save per world. The browser preview uses browser storage and its quota. Performance depends on GPU, display refresh, draw distance and resolution scaling.
 
 ## Contributing
 

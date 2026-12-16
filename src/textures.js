@@ -150,6 +150,90 @@ patterns.timberPick = pickIcon([190, 146, 90], [128, 92, 54]);
 patterns.stonePick = pickIcon([150, 155, 158], [96, 100, 104]);
 patterns.copperPick = pickIcon([206, 128, 86], [146, 84, 58]);
 
+/** Two dark eyes with a light glint, shared by the creature faces. @param {number} x @param {number} y */
+function eye(x, y) {
+  const left = x >= 3 && x <= 4;
+  const right = x >= 11 && x <= 12;
+  if ((!left && !right) || y < 5 || y > 6) return null;
+  return (x === 3 || x === 11) && y === 5 ? /** @type {Pixel} */ ([236, 232, 218]) : /** @type {Pixel} */ ([24, 20, 18]);
+}
+
+/** Mossback hide: long, streaked brown fur. */
+patterns.mossbackHide = (x, y) => {
+  const strand = grain(x, y >> 2) % 7;
+  const n = strand < 2 ? 88 : strand > 5 ? 128 : 108;
+  return [n, n - 26, n - 48];
+};
+/** Mossback back: a mat of moss growing through the fur. */
+patterns.mossbackBack = (x, y) => {
+  const patch = grain(x >> 1, y >> 1);
+  if (patch < 16) return [104, 80, 54];
+  return patch > 80 ? [128, 150, 74] : patch > 45 ? [98, 124, 60] : [80, 104, 50];
+};
+/** Mossback face: a mossy brow, two eyes and a pale snout with nostrils. */
+patterns.mossbackFace = (x, y) => {
+  if (y <= 2) return patterns.mossbackBack(x, y);
+  const eyes = eye(x, y);
+  if (eyes) return eyes;
+  if (y >= 9 && y <= 14 && x >= 4 && x <= 11) {
+    if (y === 11 && (x === 6 || x === 9)) return [58, 40, 32];
+    return [168, 134, 102];
+  }
+  return patterns.mossbackHide(x, y);
+};
+/** Mossback legs: dark fur over flat hooves. */
+patterns.mossbackLeg = (x, y) => {
+  if (y >= 13) return [46, 38, 32];
+  const n = 72 + grain(x, y >> 2) % 3 * 8;
+  return [n, n - 20, n - 34];
+};
+/** Pebblefowl feathers: grey and tan speckles, like a gravel bank. */
+patterns.fowlFeather = (x, y) => {
+  const speck = grain(x, y);
+  if (speck < 14) return [98, 92, 82];
+  if (speck > 86) return [204, 196, 178];
+  const n = 146 + grain(x >> 1, y >> 1) % 4 * 6;
+  return [n, n - 8, n - 24];
+};
+/** Pebblefowl face: a pale band across two eyes. */
+patterns.fowlFace = (x, y) => {
+  const eyes = eye(x, y);
+  if (eyes) return eyes;
+  if (y >= 4 && y <= 7) return [224, 216, 194];
+  return patterns.fowlFeather(x, y);
+};
+/** Pebblefowl beak and legs: bright orange. */
+patterns.fowlLeg = (x, y) => (grain(x, y) > 80 ? [196, 120, 44] : [226, 150, 62]);
+
+/** Wild berries: a cluster of dark red berries under a leaf. */
+patterns.berries = (x, y) => {
+  if (y <= 4 && x >= 6 && x <= 11 && Math.abs(x - 8.5 - (4 - y) * 0.5) <= 2 - y * 0.3) return [82, 128, 64];
+  for (const [cx, cy] of [[5.5, 9], [10.5, 8.5], [8, 12.5]]) {
+    const distance = Math.hypot(x - cx, y - cy);
+    if (distance <= 2.7) {
+      if (Math.hypot(x - cx + 1, y - cy + 1) <= 0.8) return [236, 150, 170];
+      return distance > 2 ? [96, 22, 46] : [164, 38, 72];
+    }
+  }
+  return [0, 0, 0, 0];
+};
+
+/** A cut of meat along the diagonal, with a bone end at the upper right. @param {Pixel} flesh @param {Pixel} rim @param {number} size */
+function meatIcon(flesh, rim, size) {
+  /** @param {number} x @param {number} y @returns {Pixel} */
+  return (x, y) => {
+    const along = (x - y) / Math.SQRT2;
+    const across = (x + y - 15) / Math.SQRT2;
+    if (along > 3 && along <= 8 && Math.abs(across) <= 1) return [234, 228, 210];
+    if (along > 7 && along <= 9 && Math.abs(across) <= 2) return [214, 206, 186];
+    const shape = (along + 2) ** 2 / (size * size) + across ** 2 / ((size * 0.62) ** 2);
+    if (shape <= 1) return shape > 0.7 ? rim : grain(x, y) > 82 ? [236, 206, 196] : flesh;
+    return [0, 0, 0, 0];
+  };
+}
+patterns.rawHaunch = meatIcon([196, 84, 86], [150, 56, 60], 6.5);
+patterns.rawFowl = meatIcon([226, 156, 144], [186, 114, 104], 5.2);
+
 /** Grow deterministic crack paths from the tile center. Each later stage extends the earlier paths. */
 function crackMasks(stages = 4) {
   /** @type {Set<number>[]} */

@@ -21,33 +21,39 @@ export function overlapsBlock(feet, cell) {
     z + RADIUS > bz + EPSILON && z - RADIUS < bz + 1 - EPSILON;
 }
 
-/** @param {World} world @param {Vec3} feet */
-function collides(world, feet) {
+/** An upright box standing on its feet: half its width, and its height. */
+/** @typedef {{radius:number, height:number}} Body */
+const PLAYER_BODY = Object.freeze({ radius: RADIUS, height: BODY_HEIGHT });
+
+/** Whether a body overlaps solid terrain. Unloaded terrain counts as solid.
+ * @param {World} world @param {Vec3} feet @param {Body} body */
+export function collides(world, feet, { radius, height } = PLAYER_BODY) {
   const [x, y, z] = feet;
   if (y < 0) return true;
-  for (let iz = Math.floor(z - RADIUS + EPSILON); iz <= Math.floor(z + RADIUS - EPSILON); iz++) {
-    for (let ix = Math.floor(x - RADIUS + EPSILON); ix <= Math.floor(x + RADIUS - EPSILON); ix++) {
+  for (let iz = Math.floor(z - radius + EPSILON); iz <= Math.floor(z + radius - EPSILON); iz++) {
+    for (let ix = Math.floor(x - radius + EPSILON); ix <= Math.floor(x + radius - EPSILON); ix++) {
       if (!world.isLoaded(ix, iz)) return true;
-      for (let iy = Math.floor(y); iy <= Math.min(HEIGHT - 1, Math.floor(y + BODY_HEIGHT)); iy++) {
-        if (blocks[world.get(ix, iy, iz)].solid && overlapsBlock(feet, [ix, iy, iz])) return true;
+      for (let iy = Math.floor(y + EPSILON); iy <= Math.min(HEIGHT - 1, Math.floor(y + height - EPSILON)); iy++) {
+        if (blocks[world.get(ix, iy, iz)].solid) return true;
       }
     }
   }
   return false;
 }
 
-/** @param {World} world @param {Vec3} feet @param {number} axis @param {number} amount */
-function moveAxis(world, feet, axis, amount) {
+/** Move a body along one axis, stopping against solid terrain. Returns false when it was blocked.
+ * @param {World} world @param {Vec3} feet @param {number} axis @param {number} amount @param {Body} body */
+export function moveAxis(world, feet, axis, amount, body = PLAYER_BODY) {
   if (amount === 0) return true;
   const original = feet[axis];
   feet[axis] = original + amount;
-  if (!collides(world, feet)) return true;
+  if (!collides(world, feet, body)) return true;
   let low = 0;
   let high = 1;
   for (let i = 0; i < 14; i++) {
     const fraction = (low + high) / 2;
     feet[axis] = original + amount * fraction;
-    if (collides(world, feet)) high = fraction;
+    if (collides(world, feet, body)) high = fraction;
     else low = fraction;
   }
   feet[axis] = original + amount * low;

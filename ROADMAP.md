@@ -202,6 +202,25 @@ Four earlier tests were updated for the new rules: stone mined by hand takes fiv
 
 The preview checks used drag mode with dispatched keyboard events in the built-in browser pane. A test world was given starting materials by editing its browser save, so tree-cutting at the start was not exercised in this milestone. The copper pick, mining copper in a real session, a pick wearing out in play, the crafting list at phone widths, and the packaged and launcher builds were not exercised. Bricks and glass still cannot be made in Survival.
 
+### Milestone 5D · Food, hunger and creatures
+
+Implemented on `feature/survival-foundation`. Milestone 5C was verified again before 5D began: its 73 tests, strict type checking, and the production build passed. Terrain v1 and block IDs 0–14 are unchanged. Food items continue the item IDs: wild berries 260, raw haunch 261, raw fowl 262. Saves moved to format version 4.
+
+| Acceptance criterion | Result |
+| --- | --- |
+| Survival shows a food meter beside health. Walking, sprinting, jumping, mining, attacking and healing use up food over time. | Pass. Tests cover exhaustion, the slow drain at rest and the cost of healing. In the preview, the meter showed ten icons under the hearts and fell from 9.5 to 8.5 icons while walking, jumping and striking. |
+| Health regenerates only while the food meter is nearly full. Sprinting stops when it runs low. An empty meter costs health down to half a heart, but never knocks the player out. | Pass in tests: no regeneration below nine icons, no sprint at three icons or fewer, and starvation stopping at one half heart. |
+| Wild berries drop from leaves, and creatures drop raw meat. Using a held food with the place control eats it when the player is hungry. | Pass. Tests cover the berry roll, eating, refusing when full, and non-food items. In the preview, a defeated mossback put a raw haunch in the hotbar, and eating it filled the meter from 8.5 to 10 icons and used it up. |
+| Two original passive creatures roam the surface: the mossback on grassland and in forests, and the pebblefowl on plains, mountains and sand. They wander, step up single blocks, swim, and flee when struck. | Pass. Both rendered with their original models and textures in the preview, wandered and climbed hills. Tests cover wandering for 90 seconds, a one-block step, a two-block wall and falling. |
+| Creatures spawn near the player on loaded terrain, stay within a fixed cap, never enter unloaded chunks, and are released when their chunk unloads or the world closes. | Pass. The preview reached the cap of ten in each world. Tests cover suitable ground, biomes, the cap, unloaded chunks, distance and clearing. |
+| The break control strikes the nearest creature in reach before a block behind it. Picks hit harder. Struck creatures flash, are knocked back, and drop their meat into the inventory when defeated. | Pass. In the preview, two stone-pick strikes defeated a mossback and used two of the pick's uses. The first strike sent it fleeing, and a struck mossback flashed red. Tests cover ray picking, damage, knock-back and drops. |
+| Food and hunger persist. Version 3 and earlier worlds open with a full food meter, and version 3 files cannot hold food items. Creative has no hunger. | Pass. The 5C test world, saved as version 3, opened in the preview with a full meter and autosaved as version 4. After a reload the meter read 9.5 icons as saved. A Creative world hid the vitals and still spawned creatures. Tests cover validation and upgrades. |
+| Tests, type checking, and production and desktop builds pass. | Pass. 94 tests, including 21 new hunger and creature tests, both type checks, the Vite build, and the Electron main and preload compile. |
+
+Nine earlier tests were updated for the new formats: saves are written as version 4, players carry food and exhaustion, harvest results report the bonus item, and the renderer disposal test includes the creature buffer. Diagnostics (F3) now show the facing angles and the nearest creature, which the play-test used to aim.
+
+The preview checks used drag mode with dispatched keyboard events in the built-in browser pane. They sampled 60 FPS with ten creatures while the pane was in view, and 30 FPS while it was partly hidden. These samples are not comparable with the earlier Edge and desktop measurements, and frame time was not profiled. Not exercised in play: finding berries in leaves, starvation, the sprint cut-off, a pebblefowl drop, striking with a bare hand, creatures in water, the packaged and launcher builds, native pointer lock, and mouse strikes. Creatures are not saved: they spawn again near the player after loading. Small dark triangles on some sand surfaces also appear in the 5C build, so they predate this milestone. They are recorded as a known limit.
+
 ### Next milestone proposal
 
-Milestone 5D adds food, hunger, and the first original creatures. Smelting, which would make glass and bricks obtainable in Survival, can follow with a furnace block.
+Milestone 5E adds a furnace for cooking meat, which restores more food, and for smelting sand into glass and cobblestone into bricks, so both become obtainable in Survival. Hostile creatures at night can follow, once combat has health and armor to balance against.

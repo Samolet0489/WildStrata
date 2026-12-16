@@ -171,7 +171,9 @@ test('harvesting removes the block, collects the drop and reports a full invento
   const inventory = new Inventory();
   inventory.add(Item.TIMBER_PICK);
   const hit = pickBlock(world, [2.5, TEST_Y + 0.5, 4.5], [1, 0, 0]);
-  expect(harvest(world, hit, inventory)).toEqual({ drop: Block.COBBLESTONE, lost: 0, unsuited: false, broke: false });
+  expect(harvest(world, hit, inventory)).toEqual({
+    drop: Block.COBBLESTONE, bonus: Block.AIR, lost: 0, bonusLost: false, unsuited: false, broke: false,
+  });
   expect(world.get(6, TEST_Y, 4)).toBe(Block.AIR);
   expect(inventory.count(Block.COBBLESTONE)).toBe(1);
   expect(harvest(world, hit, inventory)).toBeNull();
@@ -179,7 +181,9 @@ test('harvesting removes the block, collects the drop and reports a full invento
   world.set(6, TEST_Y, 4, Block.DIRT);
   const full = new Inventory();
   full.add(Block.SAND, MAX_STACK * INVENTORY_SIZE);
-  expect(harvest(world, pickBlock(world, [2.5, TEST_Y + 0.5, 4.5], [1, 0, 0]), full)).toEqual({ drop: Block.DIRT, lost: 1, unsuited: false, broke: false });
+  expect(harvest(world, pickBlock(world, [2.5, TEST_Y + 0.5, 4.5], [1, 0, 0]), full)).toEqual({
+    drop: Block.DIRT, bonus: Block.AIR, lost: 1, bonusLost: false, unsuited: false, broke: false,
+  });
   expect(harvest(world, { cell: [6, 0, 4], previous: null, normal: null, material: world.get(6, 0, 4) }, full)).toBeNull();
 });
 
@@ -236,7 +240,9 @@ test('air runs out underwater, drowning repeats, and air and health recover on l
   expect(vitals.dead).toBe(true);
   expect(vitals.step(player, world, step)).toBeNull();
   vitals.reset();
-  expect(vitals.serialize()).toEqual({ health: survivalDefaults.maxHealth, air: survivalDefaults.maxAir });
+  expect(vitals.serialize()).toEqual({
+    health: survivalDefaults.maxHealth, air: survivalDefaults.maxAir, food: survivalDefaults.maxFood, exhaustion: 0,
+  });
 });
 
 test('respawning returns the player to the deterministic spawn', () => {
@@ -292,7 +298,7 @@ async function withStore(check) {
   }
 }
 
-test('version 1 worlds open as Creative with their hotbar and save as version 3', () => withStore(async (store, base) => {
+test('version 1 worlds open as Creative with their hotbar and save as version 4', () => withStore(async (store, base) => {
   const created = await store.create({ name: 'Legacy', seed: 6138 });
   const id = created.info.id;
   const legacy = {
@@ -302,24 +308,24 @@ test('version 1 worlds open as Creative with their hotbar and save as version 3'
   };
   await writeFile(join(base, 'worlds', id, 'world.json'), JSON.stringify(legacy));
   const { snapshot } = await store.load(id);
-  expect(snapshot.formatVersion).toBe(3);
+  expect(snapshot.formatVersion).toBe(4);
   expect(snapshot.mode).toBe('creative');
   expect(snapshot.edits).toEqual(legacy.edits);
   expect(snapshot.player.slots.slice(0, 9)).toEqual([[1, 1], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1], [7, 1], [8, 1], [9, 1]]);
   expect(snapshot.player.slots.slice(9).every(slot => slot === null)).toBe(true);
-  expect(snapshot.player).toMatchObject({ feet: [1, 70, 2], index: 2, health: 20, air: 10 });
+  expect(snapshot.player).toMatchObject({ feet: [1, 70, 2], index: 2, health: 20, air: 10, food: 20, exhaustion: 0 });
   const inventory = Inventory.restore(snapshot.mode, snapshot.player.slots, snapshot.player.index);
   expect(inventory.creative).toBe(true);
   expect(inventory.selected).toBe(3);
 
   await store.save(id, snapshot);
   const written = JSON.parse(await readFile(join(base, 'worlds', id, 'world.json'), 'utf8'));
-  expect(written).toMatchObject({ formatVersion: 3, mode: 'creative' });
+  expect(written).toMatchObject({ formatVersion: 4, mode: 'creative' });
   expect((await store.list())[0]).toMatchObject({ mode: 'creative' });
   expect(() => validateSnapshot({ ...legacy, player: { ...legacy.player, slots: [1, 2] } }, id)).toThrow('player state');
 }));
 
-test('survival worlds validate stacks, health, air and keep their game mode', () => withStore(async store => {
+test('survival worlds validate stacks, health, air, food and keep their game mode', () => withStore(async store => {
   const survival = await store.create({ name: 'Trail', seed: 4 });
   expect(survival.mode).toBe('survival');
   const creative = await store.create({ name: 'Studio', seed: 4, mode: 'creative' });
@@ -327,7 +333,7 @@ test('survival worlds validate stacks, health, air and keep their game mode', ()
   await expect(store.create({ name: 'Bad', seed: 4, mode: 'hardcore' })).rejects.toThrow('Game mode');
   const id = survival.info.id;
   const slots = Array(36).fill(null);
-  const player = { feet: [0, 70, 0], yaw: 0, pitch: 0, index: 0, slots, health: 20, air: 10 };
+  const player = { feet: [0, 70, 0], yaw: 0, pitch: 0, index: 0, slots, health: 20, air: 10, food: 20, exhaustion: 0 };
   expect(validateSnapshot({ ...survival, player }, id).player).toEqual(player);
   const invalid = [
     { ...player, slots: slots.slice(1) },
@@ -338,6 +344,11 @@ test('survival worlds validate stacks, health, air and keep their game mode', ()
     { ...player, health: 0 },
     { ...player, health: 2.5 },
     { ...player, air: 11 },
+    { ...player, food: 21 },
+    { ...player, food: 2.5 },
+    { ...player, food: undefined },
+    { ...player, exhaustion: survivalDefaults.exhaustionPerFood },
+    { ...player, exhaustion: -1 },
     { ...player, index: 9 },
   ];
   for (const value of invalid) expect(() => validateSnapshot({ ...survival, player: value }, id)).toThrow('player state');

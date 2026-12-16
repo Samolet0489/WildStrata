@@ -48,7 +48,8 @@ test('disposing a renderer releases its chunks, atlas, program and outline', () 
   renderer.atlas = 'atlas';
   renderer.outline = 'outline';
   renderer.crack = 'crack';
+  renderer.creatures = 'creatures';
   renderer.dispose();
-  expect(deleted).toEqual(['solid', 'water', 'outline', 'crack', 'atlas', 'terrain']);
+  expect(deleted).toEqual(['solid', 'water', 'outline', 'crack', 'creatures', 'atlas', 'terrain']);
   expect(renderer.chunks.size).toBe(0);
 });
