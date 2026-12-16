@@ -1,12 +1,14 @@
 import { Block, placeable } from './blocks.js';
+import { MAX_STACK, holdable, maxStack, toolOf } from './items.js';
 
+export { MAX_STACK };
 export const HOTBAR_SIZE = 9;
 export const INVENTORY_SIZE = 36;
-export const MAX_STACK = 64;
 
 /** @typedef {'survival'|'creative'} GameMode */
-/** @typedef {{id:number, count:number}} Stack */
-/** @typedef {[number, number] | null} SavedStack */
+/** `wear` counts the uses of a tool. Other stacks have no wear. */
+/** @typedef {{id:number, count:number, wear?:number}} Stack */
+/** @typedef {[number, number] | [number, number, number] | null} SavedStack */
 
 export const creativeDefaults = Object.freeze([
   Block.GRASS, Block.DIRT, Block.STONE, Block.SAND, Block.COBBLESTONE,
@@ -17,6 +19,11 @@ export const creativeDefaults = Object.freeze([
 export const creativePalette = Object.freeze(
   Array.from({ length: 64 }, (_, id) => id).filter(placeable),
 );
+
+/** @param {number} id @param {number} count @returns {Stack} */
+function stack(id, count) {
+  return toolOf(id) ? { id, count: 1, wear: 0 } : { id, count };
+}
 
 /**
  * A 36-slot inventory. Slots 0–8 are the hotbar and 9–35 the backpack.
@@ -33,7 +40,7 @@ export class Inventory {
     if (this.creative) creativeDefaults.forEach((id, slot) => { this.slots[slot] = { id, count: 1 }; });
   }
 
-  /** The selected hotbar material, or air for an empty slot. */
+  /** The selected hotbar item, or air for an empty slot. */
   get selected() {
     return this.slots[this.index]?.id ?? Block.AIR;
   }
@@ -54,30 +61,46 @@ export class Inventory {
     return this.slots.reduce((total, stack) => total + (stack?.id === id ? stack.count : 0), 0);
   }
 
-  /** Add items, filling matching stacks before empty slots. @param {number} id @param {number} count
-   * @returns {number} the count that did not fit */
+  /** Add items, filling matching stacks before empty slots. Tools take one slot each.
+   * @param {number} id @param {number} count @returns {number} the count that did not fit */
   add(id, count = 1) {
-    if (!placeable(id) || !Number.isInteger(count) || count < 1) return Math.max(0, Math.floor(count) || 0);
+    if (!holdable(id) || !Number.isInteger(count) || count < 1) return Math.max(0, Math.floor(count) || 0);
     if (this.creative) {
-      if (!this.slots.some(stack => stack?.id === id)) {
+      if (placeable(id) && !this.slots.some(stack => stack?.id === id)) {
         const empty = this.slots.indexOf(null);
         if (empty >= 0) this.slots[empty] = { id, count: 1 };
       }
       return 0;
     }
+    const limit = maxStack(id);
     let left = count;
     for (const stack of this.slots) {
       if (!left) break;
-      if (stack?.id !== id || stack.count >= MAX_STACK) continue;
-      const moved = Math.min(left, MAX_STACK - stack.count);
+      if (stack?.id !== id || stack.count >= limit) continue;
+      const moved = Math.min(left, limit - stack.count);
       stack.count += moved;
       left -= moved;
     }
     for (let slot = 0; slot < INVENTORY_SIZE && left; slot++) {
       if (this.slots[slot]) continue;
-      const moved = Math.min(left, MAX_STACK);
-      this.slots[slot] = { id, count: moved };
+      const moved = Math.min(left, limit);
+      this.slots[slot] = stack(id, moved);
       left -= moved;
+    }
+    return left;
+  }
+
+  /** Remove items, taking from the backpack before the hotbar.
+   * @param {number} id @param {number} count @returns {number} the count that was missing */
+  remove(id, count) {
+    let left = Math.max(0, Math.floor(count) || 0);
+    for (let slot = INVENTORY_SIZE - 1; slot >= 0 && left; slot--) {
+      const stack = this.slots[slot];
+      if (stack?.id !== id) continue;
+      const taken = Math.min(left, stack.count);
+      stack.count -= taken;
+      left -= taken;
+      if (!stack.count) this.slots[slot] = null;
     }
     return left;
   }
@@ -89,6 +112,17 @@ export class Inventory {
     if (this.creative) return true;
     stack.count--;
     if (!stack.count) this.slots[this.index] = null;
+    return true;
+  }
+
+  /** Wear the selected tool by one use. Returns true if the tool broke and was removed. */
+  wearSelected() {
+    const stack = this.slots[this.index];
+    const tool = stack && toolOf(stack.id);
+    if (!stack || !tool || this.creative) return false;
+    stack.wear = (stack.wear ?? 0) + 1;
+    if (stack.wear < tool.durability) return false;
+    this.slots[this.index] = null;
     return true;
   }
 
@@ -108,15 +142,15 @@ export class Inventory {
     if (stored >= 0) this.move(stored, this.index);
   }
 
-  /** Move a stack onto another slot, merging matching materials or swapping. @param {number} from @param {number} to */
+  /** Move a stack onto another slot, merging matching items or swapping. @param {number} from @param {number} to */
   move(from, to) {
     if (!this.#valid(from) || !this.#valid(to) || from === to) return false;
     const source = this.slots[from];
     const target = this.slots[to];
     if (!source) return false;
     if (target?.id === source.id && !this.creative) {
-      const moved = Math.min(source.count, MAX_STACK - target.count);
-      if (!moved) {
+      const moved = Math.min(source.count, maxStack(source.id) - target.count);
+      if (moved <= 0) {
         [this.slots[from], this.slots[to]] = [target, source];
         return true;
       }
@@ -138,13 +172,22 @@ export class Inventory {
 
   /** @returns {SavedStack[]} */
   serialize() {
-    return this.slots.map(stack => stack ? [stack.id, stack.count] : null);
+    return this.slots.map(stack => !stack ? null : stack.wear === undefined ? [stack.id, stack.count] : [stack.id, stack.count, stack.wear]);
+  }
+
+  /** Replace every slot from saved stacks. @param {SavedStack[]} slots */
+  load(slots) {
+    this.slots = slots.map(saved => {
+      if (!saved) return null;
+      const [id, count, wear] = saved;
+      return toolOf(id) ? { id, count: 1, wear: wear ?? 0 } : { id, count };
+    });
   }
 
   /** @param {GameMode} mode @param {SavedStack[]} slots @param {number} index */
   static restore(mode, slots, index) {
     const inventory = new Inventory(mode);
-    inventory.slots = slots.map(stack => stack ? { id: stack[0], count: stack[1] } : null);
+    inventory.load(slots);
     inventory.select(index);
     return inventory;
   }

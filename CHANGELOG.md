@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased · Milestone 5C
+
+- Added crafting from the inventory screen: oak planks, handles and a workbench anywhere, and timber, stone and copper picks at a placed workbench.
+- Added the workbench block, with original textures, and original icons for handles and picks.
+- Stone, cobblestone, bricks and copper now need a pick to drop anything, and copper needs a stone pick or better. Picks speed up these blocks and wear out after 48, 120 or 260 uses, shown by a bar under the slot.
+- Moved saves to format version 3 for tools and their wear. Version 1 and 2 worlds open and are written as version 3 on their next save.
+- Fixed the place control starting to mine when the selected hotbar slot was empty.
+
 ## Unreleased · Launcher
 
 - Added a Node.js launcher that plays WildStrata in a Microsoft Edge app window, for PCs where Windows 11 Smart App Control blocks the unsigned Electron build. It saves worlds as files in the Electron data folder with the same atomic writes and backups.

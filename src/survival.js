@@ -1,4 +1,5 @@
 import { Block, blocks } from './blocks.js';
+import { toolOf } from './items.js';
 import { EYE } from './player.js';
 import { survivalDefaults } from './settings.js';
 
@@ -8,6 +9,25 @@ import { survivalDefaults } from './settings.js';
 /** @typedef {'fall'|'drowning'} DamageCause */
 
 export const CRACK_STAGES = 4;
+/** Breaking a pick block without a high enough pick takes this many times longer. */
+export const UNSUITED = 5;
+
+/** Seconds to break a block while holding an item, or Infinity.
+ * @param {number} material @param {number} held */
+export function breakTime(material, held = Block.AIR) {
+  const block = blocks[material];
+  if (!block) return Infinity;
+  if (!block.pick) return block.hardness;
+  const tool = toolOf(held);
+  if (!tool || tool.tier < block.tier) return block.hardness * UNSUITED;
+  return block.hardness / tool.speed;
+}
+
+/** Whether a block drops anything when broken with an item. @param {number} material @param {number} held */
+export function canHarvest(material, held = Block.AIR) {
+  const block = blocks[material];
+  return Boolean(block) && (toolOf(held)?.tier ?? 0) >= block.tier;
+}
 
 /** The material added to the inventory when a block breaks, or air for none.
  * @param {number} material @param {() => number} random */
@@ -40,18 +60,18 @@ export class Mining {
     this.hardness = Infinity;
   }
 
-  /** Advance mining. Returns the hit once the block has broken.
-   * @param {Hit|null} hit @param {number} dt */
-  update(hit, dt) {
+  /** Advance mining while holding an item. Returns the hit once the block has broken.
+   * @param {Hit|null} hit @param {number} dt @param {number} held */
+  update(hit, dt, held = Block.AIR) {
     if (!hit || !(dt >= 0)) {
       this.reset();
       return null;
     }
-    const key = hit.cell.join(',') + ':' + hit.material;
+    const key = hit.cell.join(',') + ':' + hit.material + ':' + held;
     if (key !== this.target) {
       this.target = key;
       this.progress = 0;
-      this.hardness = blocks[hit.material]?.hardness ?? Infinity;
+      this.hardness = breakTime(hit.material, held);
     }
     this.progress += dt;
     if (this.progress < this.hardness) return null;
@@ -155,11 +175,17 @@ export class Vitals {
   }
 }
 
-/** Break a targeted block and collect its drop.
+/** Break a targeted block with the selected item, collect its drop and wear the pick.
+ * `unsuited` means the block needed a better pick and dropped nothing.
  * @param {World} world @param {Hit|null} hit @param {import('./inventory.js').Inventory} inventory @param {() => number} random
- * @returns {{drop:number, lost:number}|null} */
+ * @returns {{drop:number, lost:number, unsuited:boolean, broke:boolean}|null} */
 export function harvest(world, hit, inventory, random = Math.random) {
   if (!hit || hit.cell[1] <= 0 || world.get(...hit.cell) !== hit.material || !world.set(...hit.cell, Block.AIR)) return null;
-  const drop = blockDrop(hit.material, random);
-  return { drop, lost: drop === Block.AIR ? 0 : inventory.add(drop) };
+  const held = inventory.selected;
+  const unsuited = !canHarvest(hit.material, held);
+  const drop = unsuited ? Block.AIR : blockDrop(hit.material, random);
+  const lost = drop === Block.AIR ? 0 : inventory.add(drop);
+  // Picks wear only on the blocks they are made for.
+  const broke = Boolean(blocks[hit.material]?.pick && toolOf(held)) && inventory.wearSelected();
+  return { drop, lost, unsuited, broke };
 }

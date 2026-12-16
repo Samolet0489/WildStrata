@@ -1,6 +1,8 @@
 import { FIXED_STEP, MAX_FRAME_TIME, Player, editBlock } from './player.js';
 import { Renderer } from './renderer.js';
-import { Block, blocks } from './blocks.js';
+import { Block, blocks, placeable } from './blocks.js';
+import { getItem, itemName, toolOf } from './items.js';
+import { blocker, craft, describeInputs, recipes } from './recipes.js';
 import { HOTBAR_SIZE, INVENTORY_SIZE, Inventory, creativePalette } from './inventory.js';
 import { Mining, Vitals, harvest } from './survival.js';
 import { survivalDefaults } from './settings.js';
@@ -43,6 +45,9 @@ function startSession(snapshot, settings, callbacks) {
   const storageGrid = element('inventory-storage');
   const hotbarGrid = element('inventory-hotbar');
   const inventoryHelp = element('inventory-help');
+  const inventoryTitle = element('inventory-title');
+  const craftingView = element('crafting');
+  const recipeList = element('recipes');
   const survival = snapshot.mode === 'survival';
   const world = new World(new Terrain(snapshot.terrain), { renderDistance: settings.radius });
   const player = new Player(world);
@@ -94,6 +99,8 @@ function startSession(snapshot, settings, callbacks) {
   let vitalsShown = '';
   /** @type {number|null} */
   let heldSlot = null;
+  /** Whether the open inventory was reached from a workbench, which unlocks its recipes. */
+  let atWorkbench = false;
   /** Menu shown over the paused world instead of the pause menu. */
   /** @type {'inventory'|'dead'|null} */
   let overlay = null;
@@ -112,7 +119,7 @@ function startSession(snapshot, settings, callbacks) {
     edits: collectEdits(world),
   }), value => platform.save(snapshot.info.id, value));
 
-  /** @typedef {{button:HTMLButtonElement, context:CanvasRenderingContext2D|null, amount:HTMLElement, id:number, count:number}} SlotView */
+  /** @typedef {{button:HTMLButtonElement, context:CanvasRenderingContext2D|null, amount:HTMLElement, wear:HTMLElement, id:number, count:number, used:number}} SlotView */
   /** @param {HTMLElement} parent @param {string} label @returns {SlotView} */
   function slotView(parent, label = '') {
     const button = document.createElement('button');
@@ -126,23 +133,48 @@ function startSession(snapshot, settings, callbacks) {
     icon.setAttribute('aria-hidden', 'true');
     const amount = document.createElement('b');
     amount.setAttribute('aria-hidden', 'true');
-    button.append(number, icon, amount);
+    const wear = document.createElement('span');
+    wear.className = 'wear';
+    wear.hidden = true;
+    wear.setAttribute('aria-hidden', 'true');
+    wear.append(document.createElement('i'));
+    button.append(number, icon, amount, wear);
     parent.append(button);
-    return { button, context: icon.getContext('2d'), amount, id: -1, count: -1 };
+    return { button, context: icon.getContext('2d'), amount, wear, id: -1, count: -1, used: -1 };
   }
 
-  /** @param {SlotView} view @param {number} id @param {number} count */
-  function drawSlot(view, id, count) {
-    if (id === view.id && count === view.count) return;
+  /** @param {CanvasRenderingContext2D|null} context @param {number} id */
+  function drawIcon(context, id) {
+    const item = getItem(id);
+    context?.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
+    if (item) context?.putImageData(new ImageData(texturePixels(item.icon), TILE_SIZE), 0, 0);
+  }
+
+  /** @param {SlotView} view @param {import('./inventory.js').Stack|null} stack */
+  function drawSlot(view, stack) {
+    const id = stack?.id ?? Block.AIR;
+    const count = stack?.count ?? 0;
+    const used = stack?.wear ?? -1;
+    if (id === view.id && count === view.count && used === view.used) return;
     view.id = id;
     view.count = count;
-    const name = id === Block.AIR ? 'Empty' : blocks[id].name;
-    const shown = survival && id !== Block.AIR && count > 1 ? String(count) : '';
-    view.amount.textContent = shown;
+    view.used = used;
+    const tool = toolOf(id);
+    const left = tool ? tool.durability - Math.max(0, used) : 0;
+    let name = itemName(id);
+    if (tool) name += ', ' + left + ' of ' + tool.durability + ' uses left';
+    else if (survival && id !== Block.AIR) name += ', ' + count;
+    view.amount.textContent = survival && count > 1 ? String(count) : '';
     view.button.title = name;
-    view.button.setAttribute('aria-label', name + (survival && id !== Block.AIR ? ', ' + count : ''));
-    if (id === Block.AIR) view.context?.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
-    else view.context?.putImageData(new ImageData(texturePixels(blocks[id].textures.side), TILE_SIZE), 0, 0);
+    view.button.setAttribute('aria-label', name);
+    view.wear.hidden = !tool || used <= 0;
+    if (tool) {
+      const share = left / tool.durability;
+      const bar = /** @type {HTMLElement} */ (view.wear.firstElementChild);
+      bar.style.width = Math.round(share * 100) + '%';
+      bar.className = share <= 0.15 ? 'critical' : share <= 0.4 ? 'low' : '';
+    }
+    drawIcon(view.context, id);
   }
 
   const buttons = Array.from({ length: HOTBAR_SIZE }, (_, index) => slotView(slots, String(index + 1)));
@@ -151,6 +183,48 @@ function startSession(snapshot, settings, callbacks) {
   const storageCells = survival
     ? Array.from({ length: INVENTORY_SIZE - HOTBAR_SIZE }, () => slotView(storageGrid))
     : creativePalette.map(() => slotView(storageGrid));
+  craftingView.hidden = !survival;
+  const recipeViews = recipes.map(entry => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'recipe';
+    button.setAttribute('role', 'listitem');
+    const icon = document.createElement('canvas');
+    icon.width = icon.height = TILE_SIZE;
+    icon.setAttribute('aria-hidden', 'true');
+    drawIcon(icon.getContext('2d'), entry.output.id);
+    const title = document.createElement('strong');
+    title.textContent = itemName(entry.output.id) + (entry.output.count > 1 ? ' × ' + entry.output.count : '');
+    const needs = document.createElement('small');
+    needs.textContent = 'Uses ' + describeInputs(entry);
+    const state = document.createElement('small');
+    button.append(icon, title, needs, state);
+    recipeList.append(button);
+    button.addEventListener('click', () => {
+      const result = craft(inventory, entry, atWorkbench);
+      if (!result.ok) {
+        callbacks.message(result.reason + '.');
+        return;
+      }
+      heldSlot = null;
+      audio.play('pickup');
+      saver.mark();
+      renderInventory();
+      showSelection();
+    }, options);
+    return { entry, button, state };
+  });
+
+  function renderCrafting() {
+    if (!survival) return;
+    for (const { entry, button, state } of recipeViews) {
+      const reason = blocker(inventory, entry, atWorkbench);
+      button.disabled = Boolean(reason);
+      state.textContent = reason ?? 'Ready to craft';
+      button.setAttribute('aria-label', button.querySelector('strong')?.textContent + '. Uses ' + describeInputs(entry) + '. ' + state.textContent + '.');
+    }
+  }
+
   if (!survival) {
     storageGrid.setAttribute('aria-label', 'All materials');
     inventoryHelp.textContent = 'Select a hotbar slot, then choose a material to put in it.';
@@ -158,31 +232,29 @@ function startSession(snapshot, settings, callbacks) {
 
   function showSelection() {
     const stack = inventory.slots[inventory.index];
-    selection.textContent = stack ? blocks[stack.id].name : '';
+    selection.textContent = stack ? itemName(stack.id) : '';
     clearTimeout(selectionTimer);
     selectionTimer = window.setTimeout(() => { selection.textContent = ''; }, 1400);
     buttons.forEach((view, index) => {
       view.button.setAttribute('aria-pressed', String(index === inventory.index));
-      const slot = inventory.slots[index];
-      drawSlot(view, slot?.id ?? Block.AIR, slot?.count ?? 0);
+      drawSlot(view, inventory.slots[index]);
     });
   }
 
   function renderInventory() {
     hotbarCells.forEach((view, index) => {
-      const slot = inventory.slots[index];
-      drawSlot(view, slot?.id ?? Block.AIR, slot?.count ?? 0);
+      drawSlot(view, inventory.slots[index]);
       view.button.setAttribute('aria-pressed', String(survival ? heldSlot === index : inventory.index === index));
     });
     storageCells.forEach((view, cell) => {
       if (!survival) {
-        drawSlot(view, creativePalette[cell], 1);
+        drawSlot(view, { id: creativePalette[cell], count: 1 });
         return;
       }
-      const slot = inventory.slots[cell + HOTBAR_SIZE];
-      drawSlot(view, slot?.id ?? Block.AIR, slot?.count ?? 0);
+      drawSlot(view, inventory.slots[cell + HOTBAR_SIZE]);
       view.button.setAttribute('aria-pressed', String(heldSlot === cell + HOTBAR_SIZE));
     });
+    renderCrafting();
   }
 
   /** @param {number} slot */
@@ -247,10 +319,13 @@ function startSession(snapshot, settings, callbacks) {
     spawnReady = false;
   }
 
-  function openInventory() {
+  /** @param {boolean} workbench whether the player opened it by using a workbench */
+  function openInventory(workbench = false) {
     breaking = false;
     mining.reset();
     heldSlot = null;
+    atWorkbench = workbench;
+    inventoryTitle.textContent = workbench ? 'Workbench' : 'Inventory';
     renderInventory();
     overlay = 'inventory';
     callbacks.inventory();
@@ -316,13 +391,24 @@ function startSession(snapshot, settings, callbacks) {
     saver.mark();
   }
 
-  /** @param {number} material */
+  /** The place control: use a targeted workbench in Survival, otherwise place the selected block. */
+  function use() {
+    const hit = pickBlock(world, player.eye, player.direction);
+    if (survival && hit?.material === Block.WORKBENCH) {
+      openInventory(true);
+      return;
+    }
+    const material = inventory.selected;
+    if (placeable(material)) edit(material);
+  }
+
+  /** Remove (air) or place a material at the target. In Survival, removing starts timed mining.
+   * @param {number} material */
   function edit(material) {
     if (material === Block.AIR && survival) {
       breaking = true;
       return;
     }
-    if (material !== Block.AIR && !inventory.slots[inventory.index]) return;
     const hit = pickBlock(world, player.eye, player.direction);
     if (editBlock(world, player, hit, material)) {
       if (material !== Block.AIR) inventory.consumeSelected();
@@ -381,7 +467,8 @@ function startSession(snapshot, settings, callbacks) {
       showSelection();
     } else if ((event.code === 'KeyQ' || event.code === 'KeyE') && !event.repeat) {
       event.preventDefault();
-      edit(event.code === 'KeyQ' ? Block.AIR : inventory.selected);
+      if (event.code === 'KeyQ') edit(Block.AIR);
+      else use();
     } else if (event.code === 'KeyI' && !event.repeat) {
       event.preventDefault();
       openInventory();
@@ -405,7 +492,7 @@ function startSession(snapshot, settings, callbacks) {
     event.preventDefault();
     if (event.button === 0) edit(Block.AIR);
     if (event.button === 1) pickMaterial();
-    if (event.button === 2) edit(inventory.selected);
+    if (event.button === 2) use();
   }, options);
   document.addEventListener('mouseup', event => {
     if (event.button === 0) breaking = false;
@@ -426,7 +513,7 @@ function startSession(snapshot, settings, callbacks) {
     if (mode !== 'drag' || !event.isPrimary) return;
     event.preventDefault();
     if (event.button === 1) pickMaterial();
-    if (event.button === 2) edit(inventory.selected);
+    if (event.button === 2) use();
     if (event.button !== 0) return;
     pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, dragged: false };
     // In Survival, holding still mines and dragging looks around.
@@ -509,14 +596,22 @@ function startSession(snapshot, settings, callbacks) {
         audio.play('dig');
       }
     } else digSound = 0;
-    const broken = mining.update(hit, dt);
+    const held = inventory.selected;
+    const broken = mining.update(hit, dt, held);
     if (!broken) return;
     const result = harvest(world, broken, inventory);
     if (!result) return;
     saver.mark();
     audio.play('break');
     if (result.drop !== Block.AIR && !result.lost) audio.play('pickup');
-    if (result.lost) callbacks.message('Inventory full. The ' + blocks[result.drop].name.toLowerCase() + ' was lost.');
+    if (result.lost) callbacks.message('Inventory full. The ' + itemName(result.drop).toLowerCase() + ' was lost.');
+    else if (result.unsuited) {
+      const block = blocks[broken.material];
+      callbacks.message(block.name + (block.tier > 1 ? ' needs a stone pick or better' : ' needs a pick') + ' to collect.');
+    }
+    if (result.broke) {
+      callbacks.message('Your ' + itemName(held).toLowerCase() + ' broke.');
+    }
     showSelection();
   }
 
@@ -663,6 +758,8 @@ function startSession(snapshot, settings, callbacks) {
       slots.replaceChildren();
       storageGrid.replaceChildren();
       hotbarGrid.replaceChildren();
+      recipeList.replaceChildren();
+      inventoryTitle.textContent = 'Inventory';
       hearts.replaceChildren();
       airView.replaceChildren();
       vitalsView.hidden = true;

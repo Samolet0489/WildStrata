@@ -1,36 +1,41 @@
 export const Block = Object.freeze({
   AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, SAND: 4, COPPER: 5,
   COBBLESTONE: 6, OAK_LOG: 7, OAK_PLANKS: 8, LEAVES: 9, BRICKS: 10, GLASS: 11,
-  BEDROCK: 12, WATER: 13,
+  BEDROCK: 12, WATER: 13, WORKBENCH: 14,
 });
 
 /**
  * Hardness is the time in seconds to break a block by hand in Survival. Infinity cannot be broken.
  * `drop` is the material added to the inventory, and `dropChance` is its probability.
+ * `pick` blocks break faster with a pick, and drop nothing unless the pick's tier reaches `tier`.
  * @param {number} id @param {string} name @param {string} side
  * @param {{top?: string, bottom?: string, solid?: boolean, opacity?: 'opaque'|'cutout'|'translucent',
- * hardness?: number, drop?: number, dropChance?: number}} options */
+ * hardness?: number, drop?: number, dropChance?: number, pick?: boolean, tier?: number}} options */
 function define(id, name, side, {
   top = side, bottom = side, solid = true, opacity = 'opaque', hardness = Infinity, drop = id, dropChance = 1,
+  pick = false, tier = 0,
 } = {}) {
-  return Object.freeze({ id, name, solid, opacity, hardness, drop, dropChance, textures: Object.freeze({ side, top, bottom }) });
+  return Object.freeze({
+    id, name, solid, opacity, hardness, drop, dropChance, pick, tier, textures: Object.freeze({ side, top, bottom }),
+  });
 }
 
 export const blocks = Object.freeze([
   define(Block.AIR, 'Air', '', { solid: false }),
   define(Block.GRASS, 'Grass', 'grassSide', { top: 'grass', bottom: 'dirt', hardness: 0.6, drop: Block.DIRT }),
   define(Block.DIRT, 'Dirt', 'dirt', { hardness: 0.5 }),
-  define(Block.STONE, 'Stone', 'stone', { hardness: 1.6, drop: Block.COBBLESTONE }),
+  define(Block.STONE, 'Stone', 'stone', { hardness: 1.6, drop: Block.COBBLESTONE, pick: true, tier: 1 }),
   define(Block.SAND, 'Sand', 'sand', { hardness: 0.5 }),
-  define(Block.COPPER, 'Copper', 'copper', { hardness: 3 }),
-  define(Block.COBBLESTONE, 'Cobblestone', 'cobble', { hardness: 2 }),
+  define(Block.COPPER, 'Copper', 'copper', { hardness: 3, pick: true, tier: 2 }),
+  define(Block.COBBLESTONE, 'Cobblestone', 'cobble', { hardness: 2, pick: true, tier: 1 }),
   define(Block.OAK_LOG, 'Oak log', 'bark', { top: 'rings', bottom: 'rings', hardness: 2 }),
   define(Block.OAK_PLANKS, 'Oak planks', 'planks', { hardness: 1.8 }),
   define(Block.LEAVES, 'Leaves', 'leaves', { opacity: 'cutout', hardness: 0.2, dropChance: 0.25 }),
-  define(Block.BRICKS, 'Bricks', 'bricks', { hardness: 2.2 }),
+  define(Block.BRICKS, 'Bricks', 'bricks', { hardness: 2.2, pick: true, tier: 1 }),
   define(Block.GLASS, 'Glass', 'glass', { opacity: 'translucent', hardness: 0.3, drop: Block.AIR }),
   define(Block.BEDROCK, 'Bedrock', 'bedrock'),
   define(Block.WATER, 'Water', 'waterSide', { top: 'water', solid: false, opacity: 'translucent', drop: Block.AIR }),
+  define(Block.WORKBENCH, 'Workbench', 'workbenchSide', { top: 'workbenchTop', bottom: 'planks', hardness: 2.5 }),
 ]);
 
 /** @param {number} id */

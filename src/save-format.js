@@ -1,9 +1,12 @@
 import { Block, getBlock } from './blocks.js';
 import { CHUNK_SIZE, HEIGHT, MAX_POSITION, survivalDefaults, terrainDefaults } from './settings.js';
 import { chunkKey } from './world.js';
-import { HOTBAR_SIZE, INVENTORY_SIZE, MAX_STACK } from './inventory.js';
+import { HOTBAR_SIZE, INVENTORY_SIZE } from './inventory.js';
+import { holdable as holdableItem, maxStack, toolOf } from './items.js';
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
+/** Older formats this version reads and upgrades in memory. */
+const UPGRADABLE = [1, 2];
 export const TERRAIN_VERSION = 1;
 export const MAX_EDITS = 1_000_000;
 const CHUNK_LIMIT = Math.ceil(MAX_POSITION / CHUNK_SIZE) + 1;
@@ -15,7 +18,7 @@ const CHUNK_LIMIT = Math.ceil(MAX_POSITION / CHUNK_SIZE) + 1;
 /** @typedef {{feet:Vec3, yaw:number, pitch:number, index:number, slots:number[]}} PlayerStateV1 */
 /** @typedef {{feet:Vec3, yaw:number, pitch:number, index:number, slots:SavedStack[], health:number, air:number}} PlayerState */
 /** @typedef {[number, number, number]} SavedEdit */
-/** @typedef {{formatVersion:2, terrainVersion:1, info:WorldInfo, terrain:typeof terrainDefaults, mode:GameMode,
+/** @typedef {{formatVersion:3, terrainVersion:1, info:WorldInfo, terrain:typeof terrainDefaults, mode:GameMode,
  * time:number, dayMinutes:number, player:PlayerState|null, edits:[string, SavedEdit[]][]}} Snapshot */
 /** @typedef {{info:WorldInfo, mode:GameMode, recovered:boolean} | {id:string, error:string}} WorldListing */
 
@@ -61,9 +64,13 @@ function date(value) {
     Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
 }
 
-/** @param {unknown} material */
-function materialId(material) {
-  return typeof material === 'number' && Boolean(getBlock(material)) && material !== Block.BEDROCK;
+/** Blocks that version 2 and earlier saves can contain. */
+const LEGACY_BLOCKS = Block.WATER;
+
+/** @param {unknown} material @param {unknown} version */
+function materialId(material, version = SAVE_VERSION) {
+  return typeof material === 'number' && Boolean(getBlock(material)) && material !== Block.BEDROCK &&
+    (version === SAVE_VERSION || material <= LEGACY_BLOCKS);
 }
 
 /** @param {unknown} value */
@@ -80,9 +87,9 @@ function validatePose({ feet, yaw, pitch, index }) {
     between(index, 0, HOTBAR_SIZE - 1) && Number.isInteger(index);
 }
 
-/** @param {unknown} slot */
+/** A block an older save may hold in its hotbar. @param {unknown} slot */
 function holdable(slot) {
-  return materialId(slot) && slot !== Block.AIR && slot !== Block.WATER;
+  return materialId(slot, 2) && slot !== Block.AIR && slot !== Block.WATER;
 }
 
 /** @param {unknown} value @returns {PlayerStateV1} */
@@ -95,13 +102,24 @@ function validatePlayerV1(value) {
   return /** @type {PlayerStateV1} */ (/** @type {unknown} */ (player));
 }
 
-/** @param {unknown} value @returns {PlayerState} */
-function validatePlayer(value) {
+/** A saved stack: [block or item, count], or [tool, 1, wear] with wear below its durability.
+ * Version 2 saves hold only blocks. @param {unknown} slot @param {number} version */
+function savedStack(slot, version) {
+  if (slot === null) return true;
+  if (!Array.isArray(slot)) return false;
+  const [id, count, wear] = slot;
+  if (typeof id !== 'number' || !Number.isInteger(count) || !(version >= 3 ? holdableItem(id) : holdable(id))) return false;
+  const tool = toolOf(id);
+  if (tool) return slot.length === 3 && count === 1 && Number.isInteger(wear) && between(wear, 0, tool.durability - 1);
+  return slot.length === 2 && between(count, 1, maxStack(id));
+}
+
+/** @param {unknown} value @param {number} version @returns {PlayerState} */
+function validatePlayer(value, version) {
   const player = record(value);
   const { slots, health, air } = player;
   if (!validatePose(player) || !Array.isArray(slots) || slots.length !== INVENTORY_SIZE ||
-      !Array.from(slots).every(slot => slot === null || (Array.isArray(slot) && slot.length === 2 &&
-        holdable(slot[0]) && between(slot[1], 1, MAX_STACK) && Number.isInteger(slot[1]))) ||
+      !Array.from(slots).every(slot => savedStack(slot, version)) ||
       !between(health, 1, survivalDefaults.maxHealth) || !Number.isInteger(health) ||
       !between(air, 0, survivalDefaults.maxAir)) {
     throw new InvalidSave('Invalid player state.');
@@ -119,18 +137,20 @@ export function migratePlayerV1({ feet, yaw, pitch, index, slots }) {
   };
 }
 
-/** Validate a stored world. Version 1 worlds are upgraded in memory to version 2 Creative worlds.
+/** Validate a stored world. Version 1 worlds are upgraded in memory to Creative worlds, and version 2
+ * worlds, which hold no tools, read as version 3.
  * @param {unknown} value @param {string} id @returns {Snapshot} */
 export function validateSnapshot(value, id) {
   const save = record(value);
   const version = save.formatVersion;
-  if (Number.isInteger(version) && version !== 1 && version !== SAVE_VERSION) {
+  const known = version === SAVE_VERSION || UPGRADABLE.includes(/** @type {number} */ (version));
+  if (Number.isInteger(version) && !known) {
     throw new IncompatibleSave('This world uses a different save format.');
   }
   if (Number.isInteger(save.terrainVersion) && save.terrainVersion !== TERRAIN_VERSION) {
     throw new IncompatibleSave('This world requires a different terrain generator.');
   }
-  if ((version !== 1 && version !== SAVE_VERSION) || save.terrainVersion !== TERRAIN_VERSION) {
+  if (!known || save.terrainVersion !== TERRAIN_VERSION) {
     throw new InvalidSave('Missing world versions.');
   }
   const info = record(save.info);
@@ -152,7 +172,7 @@ export function validateSnapshot(value, id) {
     if (save.player !== null) player = migratePlayerV1(validatePlayerV1(save.player));
   } else {
     validateMode(save.mode);
-    if (save.player !== null) player = validatePlayer(save.player);
+    if (save.player !== null) player = validatePlayer(save.player, /** @type {number} */ (version));
   }
   if (!Array.isArray(save.edits) || save.edits.length > MAX_EDITS) throw new InvalidSave('Invalid chunk edits.');
   const chunks = new Set();
@@ -175,7 +195,7 @@ export function validateSnapshot(value, id) {
       if (!Array.isArray(cell) || cell.length !== 3) throw new InvalidSave('Invalid cell edit.');
       const [index, original, material] = cell;
       if (!between(index, 1, CHUNK_SIZE ** 2 * HEIGHT - 1) || !Number.isInteger(index) ||
-          index % HEIGHT === 0 || indices.has(index) || !materialId(original) || !materialId(material) ||
+          index % HEIGHT === 0 || indices.has(index) || !materialId(original, version) || !materialId(material, version) ||
           original === material) throw new InvalidSave('Invalid material edit.');
       indices.add(index);
     }
@@ -183,7 +203,7 @@ export function validateSnapshot(value, id) {
   if (version === 1) {
     return /** @type {Snapshot} */ (/** @type {unknown} */ ({ ...save, formatVersion: SAVE_VERSION, mode: 'creative', player }));
   }
-  return /** @type {Snapshot} */ (/** @type {unknown} */ (save));
+  return /** @type {Snapshot} */ (/** @type {unknown} */ ({ ...save, formatVersion: SAVE_VERSION }));
 }
 
 /** @param {WorldInfo} info @param {number} dayMinutes @param {GameMode} mode @returns {Snapshot} */

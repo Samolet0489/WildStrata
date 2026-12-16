@@ -183,6 +183,25 @@ The launcher (`launcher/`) serves the built game from Node.js on a random `127.0
 
 Not verified: the close confirmation while a world is open in Edge, pointer lock and mouse mining in the Edge window, the shortcut itself, Chrome as the fallback browser, and sharing worlds with the Electron build in practice.
 
+### Milestone 5C · Crafting and tools
+
+Implemented on `feature/survival-foundation` after checking 5B against its acceptance criteria. Terrain v1 and the existing block IDs 0–13 are unchanged. The workbench is block 14. Items that are not blocks use IDs from 256: handle 256, timber pick 257, stone pick 258, copper pick 259. Saves moved to format version 3.
+
+| Acceptance criterion | Result |
+| --- | --- |
+| The inventory screen lists recipes with their ingredients and state, and crafts on selection. | Pass. In the preview, the list showed six recipes with original icons. Crafting planks twice, then handles, then a workbench left exactly 2 logs, 2 planks, 4 handles and 1 workbench. Recipes without enough materials read "Missing materials". |
+| A placeable workbench unlocks the pick recipes. | Pass. The placed workbench rendered with its original top and side textures. Using it with E opened the Workbench screen, where the stone pick changed from "Needs a workbench" to "Ready to craft". Tests cover the refusal away from a workbench. |
+| Picks speed up stone-type blocks and decide what drops. | Pass. Tests cover the break times for every pick and tier, and the drops. In the preview, the stone pick broke cobblestone in under a second and collected it. By hand, the same block took about ten seconds, dropped nothing, and showed "Cobblestone needs a pick to collect." |
+| Picks wear out and show their remaining uses. | Pass. Tests wear a timber pick through all 48 uses until it disappears, and confirm that other blocks do not wear it. In the preview, the slot read "Stone pick, 119 of 120 uses left" with a 99% bar. |
+| Crafting never loses items. | Pass in tests. A result with no room leaves the inventory unchanged, and using up a whole stack frees its slot for the result. |
+| Saves keep tools and their wear, and older worlds still open. | Pass. Save and Quit wrote format 3 with `[258, 1, 1]` for the stone pick and the workbench in the world edits. A version 2 Survival world opened and autosaved as version 3. Tests reject tool stacks with a count above one, missing or out-of-range wear, and unknown items, and reject tools or workbenches in version 2 files. |
+| Creative is unchanged apart from the new block. | Pass. The Creative inventory hides crafting and lists the workbench in its palette. |
+| Tests, type checking, and production and desktop builds pass. | Pass. 73 tests, including 12 new crafting tests, both type checks, the Vite build, and the Electron main and preload compile. |
+
+Four earlier tests were updated for the new rules: stone mined by hand takes five times longer and needs a pick to drop cobblestone, the harvest result reports `unsuited` and `broke`, and saves are now written as version 3. The play-test also found that pressing the place control with an empty hotbar slot started mining, a bug present since 5B. The place control now has its own handler, and an empty hand does nothing.
+
+The preview checks used drag mode with dispatched keyboard events in the built-in browser pane. A test world was given starting materials by editing its browser save, so tree-cutting at the start was not exercised in this milestone. The copper pick, mining copper in a real session, a pick wearing out in play, the crafting list at phone widths, and the packaged and launcher builds were not exercised. Bricks and glass still cannot be made in Survival.
+
 ### Next milestone proposal
 
-Milestone 5C adds crafting and tools: a recipe list, a workbench block, and picks that shorten mining and are required for some materials. Milestone 5D then adds food, hunger, and the first original creatures.
+Milestone 5D adds food, hunger, and the first original creatures. Smelting, which would make glass and bricks obtainable in Survival, can follow with a furnace block.

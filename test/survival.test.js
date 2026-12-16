@@ -6,7 +6,8 @@ import { World, pickBlock } from '../src/world.js';
 import { Block, blocks } from '../src/blocks.js';
 import { Player } from '../src/player.js';
 import { INVENTORY_SIZE, Inventory, MAX_STACK, creativePalette } from '../src/inventory.js';
-import { CRACK_STAGES, Mining, Vitals, blockDrop, harvest } from '../src/survival.js';
+import { CRACK_STAGES, Mining, UNSUITED, Vitals, blockDrop, harvest } from '../src/survival.js';
+import { Item } from '../src/items.js';
 import { survivalDefaults } from '../src/settings.js';
 import { validateSnapshot } from '../src/save-format.js';
 import { WorldStore } from '../electron/storage.js';
@@ -133,7 +134,7 @@ test('blocks have hand-mining times and drop their survival materials', () => {
   expect(blockDrop(Block.LEAVES, () => 0.9)).toBe(Block.AIR);
 });
 
-test('mining takes the block hardness, restarts on a new target and never breaks bedrock', () => {
+test('mining takes the block time, restarts on a new target and never breaks bedrock', () => {
   const world = loadedWorld();
   world.set(6, TEST_Y, 4, Block.STONE);
   world.set(6, TEST_Y + 1, 4, Block.DIRT);
@@ -145,11 +146,12 @@ test('mining takes the block hardness, restarts on a new target and never breaks
   let ticks = 0;
   const stages = new Set();
   while (!broken && ticks < 1000) {
-    broken = mining.update(stone, 0.05);
+    broken = mining.update(stone, 0.25);
     if (!broken) stages.add(mining.stage);
     ticks++;
   }
-  expect(ticks * 0.05).toBeCloseTo(blocks[Block.STONE].hardness, 5);
+  // Stone is a pick block, so bare hands take longer.
+  expect(ticks * 0.25).toBeCloseTo(blocks[Block.STONE].hardness * UNSUITED, 5);
   expect([...stages].sort()).toEqual([0, 1, 2, 3].slice(0, CRACK_STAGES));
   expect(broken).toBe(stone);
 
@@ -167,8 +169,9 @@ test('harvesting removes the block, collects the drop and reports a full invento
   const world = loadedWorld();
   world.set(6, TEST_Y, 4, Block.STONE);
   const inventory = new Inventory();
+  inventory.add(Item.TIMBER_PICK);
   const hit = pickBlock(world, [2.5, TEST_Y + 0.5, 4.5], [1, 0, 0]);
-  expect(harvest(world, hit, inventory)).toEqual({ drop: Block.COBBLESTONE, lost: 0 });
+  expect(harvest(world, hit, inventory)).toEqual({ drop: Block.COBBLESTONE, lost: 0, unsuited: false, broke: false });
   expect(world.get(6, TEST_Y, 4)).toBe(Block.AIR);
   expect(inventory.count(Block.COBBLESTONE)).toBe(1);
   expect(harvest(world, hit, inventory)).toBeNull();
@@ -176,7 +179,7 @@ test('harvesting removes the block, collects the drop and reports a full invento
   world.set(6, TEST_Y, 4, Block.DIRT);
   const full = new Inventory();
   full.add(Block.SAND, MAX_STACK * INVENTORY_SIZE);
-  expect(harvest(world, pickBlock(world, [2.5, TEST_Y + 0.5, 4.5], [1, 0, 0]), full)).toEqual({ drop: Block.DIRT, lost: 1 });
+  expect(harvest(world, pickBlock(world, [2.5, TEST_Y + 0.5, 4.5], [1, 0, 0]), full)).toEqual({ drop: Block.DIRT, lost: 1, unsuited: false, broke: false });
   expect(harvest(world, { cell: [6, 0, 4], previous: null, normal: null, material: world.get(6, 0, 4) }, full)).toBeNull();
 });
 
@@ -289,7 +292,7 @@ async function withStore(check) {
   }
 }
 
-test('version 1 worlds open as Creative with their hotbar and save as version 2', () => withStore(async (store, base) => {
+test('version 1 worlds open as Creative with their hotbar and save as version 3', () => withStore(async (store, base) => {
   const created = await store.create({ name: 'Legacy', seed: 6138 });
   const id = created.info.id;
   const legacy = {
@@ -299,7 +302,7 @@ test('version 1 worlds open as Creative with their hotbar and save as version 2'
   };
   await writeFile(join(base, 'worlds', id, 'world.json'), JSON.stringify(legacy));
   const { snapshot } = await store.load(id);
-  expect(snapshot.formatVersion).toBe(2);
+  expect(snapshot.formatVersion).toBe(3);
   expect(snapshot.mode).toBe('creative');
   expect(snapshot.edits).toEqual(legacy.edits);
   expect(snapshot.player.slots.slice(0, 9)).toEqual([[1, 1], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1], [7, 1], [8, 1], [9, 1]]);
@@ -311,7 +314,7 @@ test('version 1 worlds open as Creative with their hotbar and save as version 2'
 
   await store.save(id, snapshot);
   const written = JSON.parse(await readFile(join(base, 'worlds', id, 'world.json'), 'utf8'));
-  expect(written).toMatchObject({ formatVersion: 2, mode: 'creative' });
+  expect(written).toMatchObject({ formatVersion: 3, mode: 'creative' });
   expect((await store.list())[0]).toMatchObject({ mode: 'creative' });
   expect(() => validateSnapshot({ ...legacy, player: { ...legacy.player, slots: [1, 2] } }, id)).toThrow('player state');
 }));

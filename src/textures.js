@@ -97,6 +97,59 @@ const patterns = {
   },
 };
 
+/** @param {number} x @param {number} y @returns {Pixel} */
+function plank(x, y) {
+  return patterns.planks(x, y);
+}
+
+/** Workbench top: a dark timber frame around planks, with a lighter square inlay for work. */
+patterns.workbenchTop = (x, y) => {
+  const edge = Math.min(x, y, 15 - x, 15 - y);
+  if (edge === 0) return [74, 50, 31];
+  if (edge === 1) return [104, 72, 44];
+  if (edge >= 4 && edge <= 5 && (x === 4 || y === 4 || x === 11 || y === 11)) return [205, 168, 112];
+  return plank(x, y);
+};
+
+/** Workbench side: a planked top rail over two legs, with a shelf between them. */
+patterns.workbenchSide = (x, y) => {
+  if (y === 0) return [74, 50, 31];
+  if (y <= 4) return plank(x, y);
+  if (y === 5) return [92, 63, 39];
+  const leg = x <= 2 || x >= 13;
+  if (leg) return x === 2 || x === 13 ? [88, 60, 37] : [118, 82, 51];
+  if (y === 11) return [150, 108, 66];
+  if (y === 12) return [96, 66, 41];
+  return y < 11 ? [52, 38, 27] : [43, 32, 23];
+};
+
+/**
+ * Item icons on a transparent tile: a handle runs from the lower left, and picks add a
+ * two-pixel head across its upper end. @param {Pixel} head @param {Pixel} edge
+ */
+function pickIcon(head, edge) {
+  /** @param {number} x @param {number} y @returns {Pixel} */
+  return (x, y) => {
+    const across = x - y;
+    if (across >= 3 && across <= 4 && x >= 5 && x <= 14 && y >= 1 && y <= 10) {
+      const tip = x <= 6 || x >= 13;
+      return across === 4 && !tip ? edge : head;
+    }
+    const along = x + y;
+    if (along >= 16 && along <= 17 && x >= 2 && x <= 10) return along === 17 ? [96, 66, 39] : [139, 99, 59];
+    return [0, 0, 0, 0];
+  };
+}
+
+patterns.handle = (x, y) => {
+  const along = x + y;
+  if (along >= 15 && along <= 16 && x >= 3 && x <= 12) return along === 16 ? [104, 72, 43] : [158, 114, 68];
+  return [0, 0, 0, 0];
+};
+patterns.timberPick = pickIcon([190, 146, 90], [128, 92, 54]);
+patterns.stonePick = pickIcon([150, 155, 158], [96, 100, 104]);
+patterns.copperPick = pickIcon([206, 128, 86], [146, 84, 58]);
+
 /** Grow deterministic crack paths from the tile center. Each later stage extends the earlier paths. */
 function crackMasks(stages = 4) {
   /** @type {Set<number>[]} */
