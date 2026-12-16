@@ -84,6 +84,19 @@
           <p id="crafting-help" class="hint">Picks need a workbench. Place one, then use it with the place control.</p>
           <div id="recipes" class="recipes" role="list"></div>
         </section>
+        <section id="furnace" class="furnace" aria-labelledby="furnace-title" hidden>
+          <h3 id="furnace-title">Furnace</h3>
+          <p class="hint">Put something to cook or smelt in the top slot and fuel in the bottom slot. Logs, planks, handles and workbenches burn.</p>
+          <div class="furnace-layout">
+            <div class="furnace-column">
+              <div id="furnace-input" class="furnace-slot" role="group" aria-label="To cook or smelt"></div>
+              <div class="fire" aria-hidden="true"><i id="furnace-fire"></i></div>
+              <div id="furnace-fuel" class="furnace-slot" role="group" aria-label="Fuel"></div>
+            </div>
+            <div id="furnace-progress" class="cook" role="progressbar" aria-label="Cooking progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+            <div id="furnace-output" class="furnace-slot" role="group" aria-label="Result"></div>
+          </div>
+        </section>
         <div class="row">
           <button class="primary" id="inventory-done" type="button">Done</button>
         </div>

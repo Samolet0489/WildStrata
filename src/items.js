@@ -9,11 +9,13 @@ export const MAX_STACK = 64;
  */
 export const Item = Object.freeze({
   HANDLE: 256, TIMBER_PICK: 257, STONE_PICK: 258, COPPER_PICK: 259,
-  BERRIES: 260, RAW_HAUNCH: 261, RAW_FOWL: 262,
+  BERRIES: 260, RAW_HAUNCH: 261, RAW_FOWL: 262, ROAST_HAUNCH: 263, ROAST_FOWL: 264,
 });
 
 /** The first food item. Version 3 saves can hold only items below it. */
 export const FIRST_FOOD = Item.BERRIES;
+/** The first cooked food. Version 4 saves can hold only items below it. */
+export const FIRST_COOKED = Item.ROAST_HAUNCH;
 
 /** @typedef {{tier:number, speed:number, durability:number, attack:number}} Tool */
 /** @typedef {{id:number, name:string, plural:string, icon:string, stack:number, block:boolean, tool:Tool|null, food:number}} ItemInfo */
@@ -37,6 +39,8 @@ const tools = [
   define(Item.BERRIES, 'Wild berries', 'berries', { food: 2, plural: 'wild berries' }),
   define(Item.RAW_HAUNCH, 'Raw haunch', 'rawHaunch', { food: 4, plural: 'raw haunches' }),
   define(Item.RAW_FOWL, 'Raw fowl', 'rawFowl', { food: 3, plural: 'raw fowl' }),
+  define(Item.ROAST_HAUNCH, 'Roast haunch', 'roastHaunch', { food: 8, plural: 'roast haunches' }),
+  define(Item.ROAST_FOWL, 'Roast fowl', 'roastFowl', { food: 6, plural: 'roast fowl' }),
 ];
 
 /** Damage a strike deals with an empty hand or any item that is not a pick. */

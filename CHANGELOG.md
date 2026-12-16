@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased · Milestone 5E
+
+- Added the furnace, crafted from 8 cobblestone at a workbench. Its screen has slots for something to cook or smelt, fuel and the result, with a flame and progress arrow.
+- Furnaces cook raw haunch and raw fowl into roast haunch and roast fowl, which restore twice as much food, smelt sand into glass and cobblestone into stone, and fire dirt into bricks. Logs, workbenches, planks and handles burn.
+- Furnaces keep working while the world is open, away from the player and with the screen closed. Breaking one returns its contents to the inventory.
+- Glass, stone and bricks can now be made in Survival.
+- Moved saves to format version 5 for furnaces. Version 1–4 worlds open with no furnaces and are written as version 5 on their next save.
+
 ## Unreleased · Milestone 5D
 
 - Added a food meter to Survival. Moving, sprinting, jumping, mining, striking and healing use up food, health regenerates only while the meter is nearly full, sprinting stops when it is low, and an empty meter wears health down to half a heart.

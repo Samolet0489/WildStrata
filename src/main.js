@@ -8,6 +8,7 @@ import { Mining, Vitals, eat, harvest } from './survival.js';
 import { CHUNK_SIZE, survivalDefaults } from './settings.js';
 import { Fauna } from './creatures.js';
 import { buildCreatureMeshes } from './creature-models.js';
+import { Furnaces, SMELT_TIME, collect, moveToFurnace, moveToInventory } from './furnace.js';
 import { TILE_SIZE, texturePixels } from './textures.js';
 import { REACH, World, chunkCoord, chunkKey, pickBlock } from './world.js';
 import { Terrain } from './terrain.js';
@@ -50,6 +51,9 @@ function startSession(snapshot, settings, callbacks) {
   const inventoryHelp = element('inventory-help');
   const inventoryTitle = element('inventory-title');
   const craftingView = element('crafting');
+  const furnaceView = element('furnace');
+  const furnaceFire = element('furnace-fire');
+  const furnaceProgress = element('furnace-progress');
   const recipeList = element('recipes');
   const survival = snapshot.mode === 'survival';
   const world = new World(new Terrain(snapshot.terrain), { renderDistance: settings.radius });
@@ -59,7 +63,9 @@ function startSession(snapshot, settings, callbacks) {
   const vitals = new Vitals();
   const mining = new Mining();
   const fauna = new Fauna();
+  const furnaces = new Furnaces();
   restoreEdits(world, snapshot.edits);
+  furnaces.load(snapshot.furnaces);
   if (snapshot.player) {
     player.feet = [...snapshot.player.feet];
     player.yaw = snapshot.player.yaw;
@@ -103,10 +109,14 @@ function startSession(snapshot, settings, callbacks) {
   /** Seconds until the held break control can strike a creature again. */
   let attackCooldown = 0;
   let vitalsShown = '';
-  /** @type {number|null} */
+  /** The selected inventory slot or furnace slot, waiting for a destination. */
+  /** @type {number|import('./furnace.js').FurnaceSlot|null} */
   let heldSlot = null;
   /** Whether the open inventory was reached from a workbench, which unlocks its recipes. */
   let atWorkbench = false;
+  /** The furnace whose screen is open. */
+  /** @type {import('./world.js').Vec3|null} */
+  let openFurnace = null;
   /** Menu shown over the paused world instead of the pause menu. */
   /** @type {'inventory'|'dead'|null} */
   let overlay = null;
@@ -123,6 +133,7 @@ function startSession(snapshot, settings, callbacks) {
       slots: inventory.serialize(), ...vitals.serialize(),
     },
     edits: collectEdits(world),
+    furnaces: furnaces.serialize(world),
   }), value => platform.save(snapshot.info.id, value));
 
   /** @typedef {{button:HTMLButtonElement, context:CanvasRenderingContext2D|null, amount:HTMLElement, wear:HTMLElement, id:number, count:number, used:number}} SlotView */
@@ -261,6 +272,7 @@ function startSession(snapshot, settings, callbacks) {
       view.button.setAttribute('aria-pressed', String(heldSlot === cell + HOTBAR_SIZE));
     });
     renderCrafting();
+    renderFurnace();
   }
 
   /** @param {number} slot */
@@ -269,13 +281,74 @@ function startSession(snapshot, settings, callbacks) {
       inventory.select(slot);
     } else if (heldSlot === null) {
       if (inventory.slots[slot]) heldSlot = slot;
-    } else {
+    } else if (typeof heldSlot === 'number') {
       inventory.move(heldSlot, slot);
+      heldSlot = null;
+    } else {
+      if (openFurnace && !moveToInventory(furnaces.at(openFurnace), heldSlot, inventory, slot)) {
+        callbacks.message('That slot is taken.');
+      }
       heldSlot = null;
     }
     saver.mark();
     renderInventory();
     showSelection();
+  }
+
+  /** Select a furnace slot: put the held inventory stack in it, collect the result, or pick up its stack.
+   * @param {import('./furnace.js').FurnaceSlot} slot */
+  function chooseFurnaceSlot(slot) {
+    if (!openFurnace) return;
+    const furnace = furnaces.at(openFurnace);
+    if (typeof heldSlot === 'number') {
+      const id = inventory.slots[heldSlot]?.id ?? Block.AIR;
+      if (!moveToFurnace(inventory, heldSlot, furnace, slot)) {
+        callbacks.message(slot === 'fuel' ? itemName(id) + ' does not burn.' :
+          slot === 'input' ? itemName(id) + ' cannot be cooked or smelted.' : 'Results can only be taken out.');
+      }
+      heldSlot = null;
+    } else if (heldSlot === slot) {
+      heldSlot = null;
+    } else if (slot === 'output') {
+      heldSlot = null;
+      if (collect(furnace, slot, inventory)) callbacks.message('No room in the inventory.');
+      else if (furnace.output === null) audio.play('pickup');
+    } else if (furnace[slot]) heldSlot = slot;
+    saver.mark();
+    renderInventory();
+    showSelection();
+  }
+
+  const furnaceCells = /** @type {const} */ ({
+    input: slotView(element('furnace-input')),
+    fuel: slotView(element('furnace-fuel')),
+    output: slotView(element('furnace-output')),
+  });
+  const furnaceLabels = { input: 'To cook or smelt', fuel: 'Fuel', output: 'Result' };
+  for (const slot of /** @type {const} */ (['input', 'fuel', 'output'])) {
+    furnaceCells[slot].button.addEventListener('click', () => chooseFurnaceSlot(slot), options);
+  }
+
+  /** Draw the open furnace's slots, fire and progress. */
+  function renderFurnace() {
+    if (!openFurnace) return;
+    const furnace = furnaces.at(openFurnace);
+    for (const slot of /** @type {const} */ (['input', 'fuel', 'output'])) {
+      const view = furnaceCells[slot];
+      const stack = furnace[slot];
+      drawSlot(view, stack);
+      const label = furnaceLabels[slot] + ': ' + (stack ? itemName(stack.id) + ', ' + stack.count : 'empty');
+      if (view.button.getAttribute('aria-label') !== label) {
+        view.button.setAttribute('aria-label', label);
+        view.button.title = label;
+      }
+      view.button.setAttribute('aria-pressed', String(heldSlot === slot));
+    }
+    const fire = furnace.burnTotal > 0 ? furnace.burn / furnace.burnTotal : 0;
+    furnaceFire.style.height = Math.round(fire * 100) + '%';
+    const cooked = Math.round(furnace.progress / SMELT_TIME * 100);
+    /** @type {HTMLElement} */ (furnaceProgress.firstElementChild).style.width = cooked + '%';
+    furnaceProgress.setAttribute('aria-valuenow', String(cooked));
   }
   hotbarCells.forEach((view, index) => view.button.addEventListener('click', () => chooseSlot(index), options));
   storageCells.forEach((view, cell) => view.button.addEventListener('click', () => {
@@ -334,13 +407,17 @@ function startSession(snapshot, settings, callbacks) {
     spawnReady = false;
   }
 
-  /** @param {boolean} workbench whether the player opened it by using a workbench */
-  function openInventory(workbench = false) {
+  /** Open the inventory, or the screen of a workbench or furnace the player used.
+   * @param {'inventory'|'workbench'|'furnace'} screen @param {import('./world.js').Vec3|null} cell the furnace */
+  function openInventory(screen = 'inventory', cell = null) {
     breaking = false;
     mining.reset();
     heldSlot = null;
-    atWorkbench = workbench;
-    inventoryTitle.textContent = workbench ? 'Workbench' : 'Inventory';
+    atWorkbench = screen === 'workbench';
+    openFurnace = screen === 'furnace' ? cell : null;
+    inventoryTitle.textContent = screen === 'workbench' ? 'Workbench' : screen === 'furnace' ? 'Furnace' : 'Inventory';
+    craftingView.hidden = !survival || screen === 'furnace';
+    furnaceView.hidden = screen !== 'furnace';
     renderInventory();
     overlay = 'inventory';
     callbacks.inventory();
@@ -410,7 +487,11 @@ function startSession(snapshot, settings, callbacks) {
   function use() {
     const hit = pickBlock(world, player.eye, player.direction);
     if (survival && hit?.material === Block.WORKBENCH) {
-      openInventory(true);
+      openInventory('workbench');
+      return;
+    }
+    if (survival && hit?.material === Block.FURNACE) {
+      openInventory('furnace', hit.cell);
       return;
     }
     const material = inventory.selected;
@@ -468,6 +549,7 @@ function startSession(snapshot, settings, callbacks) {
     }
     const hit = pickBlock(world, player.eye, player.direction);
     if (editBlock(world, player, hit, material)) {
+      if (material === Block.AIR && hit?.material === Block.FURNACE) furnaces.release(hit.cell);
       if (material !== Block.AIR) inventory.consumeSelected();
       saver.mark();
       audio.play(material === Block.AIR ? 'break' : 'place');
@@ -643,6 +725,14 @@ function startSession(snapshot, settings, callbacks) {
     }
   }
 
+  /** Return a broken furnace's contents to the inventory. @param {import('./inventory.js').Stack[]} stacks */
+  function spill(stacks) {
+    for (const { id, count } of stacks) {
+      const lost = inventory.add(id, count);
+      if (lost) callbacks.message('Inventory full. ' + countName(id, lost) + ' from the furnace could not be collected.');
+    }
+  }
+
   /** Advance Survival mining while the break control is held. A creature in front of the block is struck
    * instead, at most once per cooldown. @param {number} dt */
   function mine(dt) {
@@ -670,6 +760,7 @@ function startSession(snapshot, settings, callbacks) {
     if (!broken) return;
     const result = harvest(world, broken, inventory);
     if (!result) return;
+    if (broken.material === Block.FURNACE) spill(furnaces.release(broken.cell));
     saver.mark();
     vitals.exert(survivalDefaults.mineExhaustion);
     audio.play('break');
@@ -783,6 +874,11 @@ function startSession(snapshot, settings, callbacks) {
       if (survival) mine(Math.min(frameMs, 250) / 1000);
       fauna.update(world, player.feet, Math.min(frameMs, 250) / 1000);
     }
+    // Furnaces work during play and while the inventory or a furnace screen is open.
+    if (spawnReady && (playing || overlay === 'inventory')) {
+      if (furnaces.step(Math.min(frameMs, 250) / 1000)) saver.mark();
+      if (overlay === 'inventory') renderFurnace();
+    }
     if (!savesPending && saver.dirty && autosaveDue(time, lastAttempt, settings.autosave)) void save().catch(() => {});
     if (!streaming) return;
     redraw = false;
@@ -860,6 +956,9 @@ function startSession(snapshot, settings, callbacks) {
       storageGrid.replaceChildren();
       hotbarGrid.replaceChildren();
       recipeList.replaceChildren();
+      furnaces.clear();
+      for (const view of Object.values(furnaceCells)) view.button.remove();
+      furnaceView.hidden = true;
       inventoryTitle.textContent = 'Inventory';
       hearts.replaceChildren();
       airView.replaceChildren();

@@ -2,11 +2,13 @@ import { Block, getBlock } from './blocks.js';
 import { CHUNK_SIZE, HEIGHT, MAX_POSITION, survivalDefaults, terrainDefaults } from './settings.js';
 import { chunkKey } from './world.js';
 import { HOTBAR_SIZE, INVENTORY_SIZE } from './inventory.js';
-import { FIRST_FOOD, holdable as holdableItem, maxStack, toolOf } from './items.js';
+import { FIRST_COOKED, FIRST_FOOD, holdable as holdableItem, maxStack, toolOf } from './items.js';
+import { MAX_FURNACES, validFurnaceRecord } from './furnace.js';
+import { cellIndex } from './terrain.js';
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 /** Older formats this version reads and upgrades in memory. */
-const UPGRADABLE = [1, 2, 3];
+const UPGRADABLE = [1, 2, 3, 4];
 export const TERRAIN_VERSION = 1;
 export const MAX_EDITS = 1_000_000;
 const CHUNK_LIMIT = Math.ceil(MAX_POSITION / CHUNK_SIZE) + 1;
@@ -19,8 +21,9 @@ const CHUNK_LIMIT = Math.ceil(MAX_POSITION / CHUNK_SIZE) + 1;
 /** @typedef {{feet:Vec3, yaw:number, pitch:number, index:number, slots:SavedStack[], health:number, air:number,
  * food:number, exhaustion:number}} PlayerState */
 /** @typedef {[number, number, number]} SavedEdit */
-/** @typedef {{formatVersion:4, terrainVersion:1, info:WorldInfo, terrain:typeof terrainDefaults, mode:GameMode,
- * time:number, dayMinutes:number, player:PlayerState|null, edits:[string, SavedEdit[]][]}} Snapshot */
+/** @typedef {import('./furnace.js').SavedFurnace} SavedFurnace */
+/** @typedef {{formatVersion:5, terrainVersion:1, info:WorldInfo, terrain:typeof terrainDefaults, mode:GameMode,
+ * time:number, dayMinutes:number, player:PlayerState|null, edits:[string, SavedEdit[]][], furnaces:SavedFurnace[]}} Snapshot */
 /** @typedef {{info:WorldInfo, mode:GameMode, recovered:boolean} | {id:string, error:string}} WorldListing */
 
 export class InvalidSave extends Error {}
@@ -65,13 +68,16 @@ function date(value) {
     Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
 }
 
-/** Blocks that version 2 and earlier saves can contain. */
-const LEGACY_BLOCKS = Block.WATER;
+/** The last block ID each older save version can contain. Version 3 added the workbench, and version 5 the furnace. */
+/** @param {number} version */
+function lastBlock(version) {
+  return version < 3 ? Block.WATER : version < 5 ? Block.WORKBENCH : Infinity;
+}
 
 /** @param {unknown} material @param {unknown} version */
 function materialId(material, version = SAVE_VERSION) {
   return typeof material === 'number' && Boolean(getBlock(material)) && material !== Block.BEDROCK &&
-    (/** @type {number} */ (version) >= 3 || material <= LEGACY_BLOCKS);
+    material <= lastBlock(/** @type {number} */ (version));
 }
 
 /** @param {unknown} value */
@@ -103,11 +109,12 @@ function validatePlayerV1(value) {
   return /** @type {PlayerStateV1} */ (/** @type {unknown} */ (player));
 }
 
-/** Whether a save of this version could hold an item. Version 2 saves hold only blocks, and version 3 saves no food.
- * @param {number} id @param {number} version */
+/** Whether a save of this version could hold an item. Version 2 saves hold only blocks, version 3 saves no food,
+ * and version 4 saves no cooked food or furnaces. @param {number} id @param {number} version */
 function knownItem(id, version) {
   if (version < 3) return holdable(id);
-  return holdableItem(id) && (version >= 4 || id < FIRST_FOOD);
+  if (!holdableItem(id) || (id < 256 && id > lastBlock(version))) return false;
+  return version >= 5 || id < (version === 4 ? FIRST_COOKED : FIRST_FOOD);
 }
 
 /** A saved stack: [block or item, count], or [tool, 1, wear] with wear below its durability.
@@ -153,8 +160,9 @@ export function migratePlayerV1({ feet, yaw, pitch, index, slots }) {
   };
 }
 
-/** Validate a stored world. Version 1 worlds are upgraded in memory to Creative worlds. Version 2
- * worlds, which hold no tools, and version 3 worlds, which hold no food or hunger, read as version 4.
+/** Validate a stored world. Version 1 worlds are upgraded in memory to Creative worlds. Version 2 worlds, which hold
+ * no tools, version 3 worlds, which hold no food or hunger, and version 4 worlds, which hold no furnaces, read as
+ * version 5.
  * @param {unknown} value @param {string} id @returns {Snapshot} */
 export function validateSnapshot(value, id) {
   const save = record(value);
@@ -216,10 +224,36 @@ export function validateSnapshot(value, id) {
       indices.add(index);
     }
   }
+  const furnaces = validateFurnaces(save.furnaces, /** @type {number} */ (version), save.edits);
   if (version === 1) {
-    return /** @type {Snapshot} */ (/** @type {unknown} */ ({ ...save, formatVersion: SAVE_VERSION, mode: 'creative', player }));
+    return /** @type {Snapshot} */ (/** @type {unknown} */ ({ ...save, formatVersion: SAVE_VERSION, mode: 'creative', player, furnaces }));
   }
-  return /** @type {Snapshot} */ (/** @type {unknown} */ ({ ...save, formatVersion: SAVE_VERSION, player }));
+  return /** @type {Snapshot} */ (/** @type {unknown} */ ({ ...save, formatVersion: SAVE_VERSION, player, furnaces }));
+}
+
+/** Validate furnace records. Each must sit on an edit that placed a furnace, once. Saves before version 5 have none.
+ * @param {unknown} value @param {number} version @param {[string, SavedEdit[]][]} edits @returns {SavedFurnace[]} */
+function validateFurnaces(value, version, edits) {
+  if (version < 5) {
+    if (value !== undefined) throw new InvalidSave('Invalid furnaces.');
+    return [];
+  }
+  if (!Array.isArray(value) || value.length > MAX_FURNACES) throw new InvalidSave('Invalid furnaces.');
+  const placed = new Map(edits.map(([key, cells]) => [key, new Map(cells.map(([index, , material]) => [index, material]))]));
+  const seen = new Set();
+  for (const record of value) {
+    if (!validFurnaceRecord(record)) throw new InvalidSave('Invalid furnace.');
+    const [x, y, z] = record;
+    if (![x, y, z].every(Number.isInteger) || Math.abs(x) > MAX_POSITION || Math.abs(z) > MAX_POSITION ||
+        y < 1 || y >= HEIGHT) throw new InvalidSave('Invalid furnace.');
+    const key = x + ',' + y + ',' + z;
+    const cx = Math.floor(x / CHUNK_SIZE);
+    const cz = Math.floor(z / CHUNK_SIZE);
+    const material = placed.get(chunkKey(cx, cz))?.get(cellIndex(x - cx * CHUNK_SIZE, y, z - cz * CHUNK_SIZE));
+    if (seen.has(key) || material !== Block.FURNACE) throw new InvalidSave('Invalid furnace.');
+    seen.add(key);
+  }
+  return /** @type {SavedFurnace[]} */ (value);
 }
 
 /** @param {WorldInfo} info @param {number} dayMinutes @param {GameMode} mode @returns {Snapshot} */
@@ -227,7 +261,7 @@ export function initialSnapshot(info, dayMinutes = 20, mode = 'survival') {
   return {
     formatVersion: SAVE_VERSION, terrainVersion: TERRAIN_VERSION,
     info, terrain: { ...terrainDefaults, seed: info.seed }, mode,
-    time: 0.35, dayMinutes, player: null, edits: [],
+    time: 0.35, dayMinutes, player: null, edits: [], furnaces: [],
   };
 }
 

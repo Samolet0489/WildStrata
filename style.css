@@ -115,6 +115,15 @@ kbd { border: 1px solid var(--border); padding: 2px 5px; }
 .slot .wear i { display: block; height: 100%; background: #9ccf6a; }
 .slot .wear i.low { background: #e0a447; }
 .slot .wear i.critical { background: #d6493f; }
+.furnace { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.furnace h3 { margin: 0 0 6px; font: 500 1.35rem/1.2 Georgia, serif; }
+.furnace-layout { display: flex; align-items: center; justify-content: center; gap: 18px; }
+.furnace-column { display: grid; justify-items: center; gap: 6px; }
+.furnace-slot .slot { width: 52px; }
+.fire { width: 14px; height: 18px; background: #2a1d16; clip-path: polygon(50% 0, 100% 55%, 85% 100%, 15% 100%, 0 55%); display: flex; align-items: flex-end; }
+.fire i { display: block; width: 100%; height: 0; background: linear-gradient(#f2c14e, #d9572b); }
+.cook { width: 64px; height: 12px; background: #202d25e8; border: 1px solid var(--border); clip-path: polygon(0 25%, 78% 25%, 78% 0, 100% 50%, 78% 100%, 78% 75%, 0 75%); }
+.cook i { display: block; height: 100%; width: 0; background: #e2c27e; }
 .crafting { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
 .crafting h3 { margin: 0 0 6px; font: 500 1.35rem/1.2 Georgia, serif; }
 .recipes { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; }

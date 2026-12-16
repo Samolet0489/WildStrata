@@ -67,7 +67,7 @@ test('invalid and incompatible metadata, edits and world IDs are rejected', () =
   await expect(store.create({ name: 'Valid', seed: '4' })).rejects.toThrow('Seed');
   await expect(store.load('../settings.json')).rejects.toThrow('Invalid world ID');
   await expect(store.delete('C:/Windows')).rejects.toThrow('Invalid world ID');
-  expect(() => validateSnapshot({ ...snapshot, formatVersion: 5 }, id)).toThrow('save format');
+  expect(() => validateSnapshot({ ...snapshot, formatVersion: 6 }, id)).toThrow('save format');
   expect(() => validateSnapshot({ ...snapshot, terrainVersion: 2 }, id)).toThrow('terrain generator');
   expect(() => validateSnapshot({ ...snapshot, info: { ...snapshot.info, createdAt: 'yesterday' } }, id)).toThrow('metadata');
   expect(() => validateSnapshot({ ...snapshot, edits: [['0,0', [[128, 0, 1]]]] }, id)).toThrow('material edit');

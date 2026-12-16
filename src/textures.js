@@ -233,6 +233,24 @@ function meatIcon(flesh, rim, size) {
 }
 patterns.rawHaunch = meatIcon([196, 84, 86], [150, 56, 60], 6.5);
 patterns.rawFowl = meatIcon([226, 156, 144], [186, 114, 104], 5.2);
+patterns.roastHaunch = meatIcon([156, 88, 44], [104, 56, 28], 6.5);
+patterns.roastFowl = meatIcon([202, 132, 70], [148, 88, 44], 5.2);
+
+/** Furnace side: a cobblestone body with an arched fire mouth and embers on its floor. */
+patterns.furnaceSide = (x, y) => {
+  const inside = x >= 4 && x <= 11 && y >= 7 && y <= 13 && !(y === 7 && (x === 4 || x === 11));
+  if (inside) {
+    if (y >= 12) return grain(x, y) > 50 ? [236, 132, 48] : [178, 70, 30];
+    return y === 11 && grain(x, 3) > 70 ? [120, 46, 22] : [30, 24, 22];
+  }
+  if (y === 14 && x >= 3 && x <= 12) return [84, 88, 86];
+  return patterns.cobble(x, y);
+};
+/** Furnace top: cobblestone around a sooty flue. */
+patterns.furnaceTop = (x, y) => {
+  if (x >= 5 && x <= 10 && y >= 5 && y <= 10) return x === 5 || y === 5 || x === 10 || y === 10 ? [60, 58, 56] : [26, 22, 20];
+  return patterns.cobble(x, y);
+};
 
 /** Grow deterministic crack paths from the tile center. Each later stage extends the earlier paths. */
 function crackMasks(stages = 4) {

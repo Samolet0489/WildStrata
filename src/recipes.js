@@ -17,6 +17,7 @@ export const recipes = Object.freeze([
   recipe('timber-pick', { id: Item.TIMBER_PICK, count: 1 }, [{ id: Block.OAK_PLANKS, count: 3 }, { id: Item.HANDLE, count: 2 }], true),
   recipe('stone-pick', { id: Item.STONE_PICK, count: 1 }, [{ id: Block.COBBLESTONE, count: 3 }, { id: Item.HANDLE, count: 2 }], true),
   recipe('copper-pick', { id: Item.COPPER_PICK, count: 1 }, [{ id: Block.COPPER, count: 3 }, { id: Item.HANDLE, count: 2 }], true),
+  recipe('furnace', { id: Block.FURNACE, count: 1 }, [{ id: Block.COBBLESTONE, count: 8 }], true),
 ]);
 
 /** "3 cobblestone and 2 handles" @param {Recipe} entry */

@@ -221,6 +221,24 @@ Nine earlier tests were updated for the new formats: saves are written as versio
 
 The preview checks used drag mode with dispatched keyboard events in the built-in browser pane. They sampled 60 FPS with ten creatures while the pane was in view, and 30 FPS while it was partly hidden. These samples are not comparable with the earlier Edge and desktop measurements, and frame time was not profiled. Not exercised in play: finding berries in leaves, starvation, the sprint cut-off, a pebblefowl drop, striking with a bare hand, creatures in water, the packaged and launcher builds, native pointer lock, and mouse strikes. Creatures are not saved: they spawn again near the player after loading. Small dark triangles on some sand surfaces also appear in the 5C build, so they predate this milestone. They are recorded as a known limit.
 
+### Milestone 5E · Furnace, cooking and smelting
+
+Implemented on `feature/survival-foundation`. Milestone 5D was verified again before 5E began: its 94 tests, strict type checking, and the production and desktop builds passed. Terrain v1 and block IDs 0–14 are unchanged. The furnace is block 15, and roast haunch and roast fowl are items 263 and 264. Saves moved to format version 5.
+
+| Acceptance criterion | Result |
+| --- | --- |
+| A furnace is crafted from cobblestone at a workbench, placed, and opened with the place control. | Pass. In the preview, the recipe read "Needs a workbench" in the inventory and "Ready to craft" at a placed workbench. Crafting used 8 cobblestone, and the placed furnace opened its own screen with crafting hidden. |
+| The furnace screen has input, fuel and output slots, moves stacks to and from the inventory, and shows cooking progress and the remaining fuel. | Pass. The preview moved dirt and a log in, refused the stone pick as fuel with a notice, collected bricks, and showed the flame and arrow. Tests cover merging, swapping, refusals, and collecting into a full inventory. |
+| Logs, planks and handles burn for set times. A furnace cooks raw meat into roast meat that restores more food, smelts sand into glass and cobblestone into stone, and fires dirt into bricks. | Pass. Tests cover every recipe and fuel, and exactly three items from one log at uneven frame rates. In the preview, dirt fired into bricks. |
+| Furnaces keep working while the world is open, away from the player and with the screen closed. Output stops when the output slot is full or holds a different item. | Pass. In the preview, a brick was made while the screen was closed and the player was playing. Tests cover a full or mismatched output, which leaves the fuel unused. |
+| Breaking a furnace returns its contents to the inventory. No contents are lost unless the inventory is full. | Pass. Breaking the furnace with a pick returned the furnace, 24 dirt and a brick. |
+| Furnace contents and progress persist. Version 4 and earlier worlds open with no furnaces, and version 4 files cannot hold furnaces or roast meat. | Pass. The 5D test world, saved as version 4, opened and saved as version 5. A save during a burn wrote the contents, 7.66 of 8 seconds of fuel and 0.34 seconds of progress, and the furnace reopened with them after a reload. Tests reject misplaced, repeated and malformed furnaces. |
+| Tests, type checking, and production and desktop builds pass. | Pass. 106 tests, including 12 new furnace tests, both type checks, the Vite build, and the Electron main and preload compile. |
+
+The play-test found that a log made two items and left the third unfinished, because heat past a finished item was dropped. Progress now carries over, and a test steps a log through uneven frame times. Five earlier tests were updated for format 5: saves are written as version 5, and fixtures for older versions leave out the furnace list.
+
+The preview checks used drag mode with dispatched keyboard events and clicks in the built-in browser pane, at 60 FPS. Not exercised in play: cooking meat or smelting sand and cobblestone, a full result slot, furnaces far from the player, a full inventory when breaking a furnace, the screen at phone widths, the packaged and launcher builds, and native pointer lock. Fuel left burning in a broken furnace is lost. Furnaces do not work while the game is paused or the world is closed, and a burning furnace has no light or animation in the world.
+
 ### Next milestone proposal
 
-Milestone 5E adds a furnace for cooking meat, which restores more food, and for smelting sand into glass and cobblestone into bricks, so both become obtainable in Survival. Hostile creatures at night can follow, once combat has health and armor to balance against.
+Milestone 5F adds armor and the first hostile creature, an original night stalker that spawns in darkness away from the player and is held back by placed light. It needs a light level for blocks, which a torch would supply, and a craftable armor set to balance damage against.
