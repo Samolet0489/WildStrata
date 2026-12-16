@@ -377,6 +377,7 @@ export function runApp(startSession) {
     if (value !== settings.fullscreen) void updateSettings({ ...settings, fullscreen: value }, false).catch(errorMessage);
   });
   platform.onClose(() => { void closeGame().catch(errorMessage); });
+  platform.guardClose?.(() => Boolean(session) && !closing);
   void platform.readSettings().then(async saved => {
     const radius = query.has('radius') ? Number(query.get('radius')) : saved.radius;
     settings = preferences({ ...saved, radius });

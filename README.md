@@ -12,7 +12,19 @@ WildStrata is an independent first-person voxel sandbox for Windows. Explore see
 
 Open `WildStrata-Setup-0.1.0.msi` to install, or run `WildStrata-Portable-0.1.0.exe` directly. You can also run `WildStrata.exe` from the entire unpacked build directory. The desktop game bundles Electron and all runtime assets. It runs offline, independently of Node.js, a browser, and a local server.
 
-These builds are unsigned. Windows may show a SmartScreen or unsigned publisher warning, and managed Windows devices may block them. The portable executable extracts its files before opening the game.
+These builds are unsigned. Windows may show a SmartScreen or unsigned publisher warning, and managed Windows devices may block them. Windows 11 Smart App Control blocks them outright, with no option to run them anyway. On such a PC, use the launcher below. The portable executable extracts its files before opening the game.
+
+### Play with the launcher
+
+The launcher plays WildStrata in its own window without an unsigned executable, so it works with Smart App Control on. It runs the built game with Node.js and opens it in a Microsoft Edge app window, which has no tabs or address bar. Chrome is used if Edge is missing. It needs Node.js and this repository, so it suits the development PC rather than sharing the game.
+
+```powershell
+pnpm install:shortcut
+```
+
+This builds the game and adds a **WildStrata** shortcut to the desktop and Start menu. Open the shortcut to play. Run `pnpm build` again after changing the game, and `pnpm remove:shortcut` to remove the shortcuts. `pnpm launch` builds and starts the launcher in the terminal, with its log.
+
+The launcher saves worlds and settings in `%APPDATA%\WildStrata`, the same folder the Electron build uses, so worlds made in either one appear in both. Do not run both at once. The game is served only to `127.0.0.1`, and only the window the launcher opened can read or change worlds. A second window shows that WildStrata is already open. The launcher stops when the game window closes. Closing the window while a world is open asks for confirmation first, because it cannot wait for a save. Use **Quit Game** or **Save and Quit** to save before closing. The log is `%APPDATA%\WildStrata\launcher.log`.
 
 Choose **Create World**, enter a name, and leave the seed blank for a random world. The seed accepts a signed 32-bit integer. Choose **Survival** (the default) or **Creative**. A world keeps its game mode. New worlds default to a 20-minute day. **Play** opens the world list, with the most recently played worlds first. **Rename** preserves the world's seed and progress. **Delete** requires confirmation and moves desktop world data to a separate local directory.
 

@@ -168,6 +168,21 @@ Three earlier tests were updated for the new formats. The hotbar test now uses t
 
 The preview checks used drag mode with dispatched keyboard events in the built-in browser pane, which sampled 27–30 FPS. These samples are not comparable with the earlier Edge and desktop measurements at display refresh, and frame time was not profiled. The packaged desktop game, native pointer lock, physical mouse-hold mining, and fall damage in a real session were not exercised. Fall damage is covered by the physics tests. Dropped items are added directly to the inventory, without item entities in the world. Version 1 worlds are upgraded only in memory until their next save, and the backup written at that save also uses version 2.
 
+### Launcher for Smart App Control
+
+On the development PC, Windows 11 Smart App Control is enforcing. The Code Integrity log recorded blocks on the unsigned setup executable and on the `WildStrata.exe` that the portable executable extracts. `pnpm dev:desktop` failed with `spawn UNKNOWN`, because Electron's executable is unsigned too. Paid code signing was ruled out for a personal project.
+
+The launcher (`launcher/`) serves the built game from Node.js on a random `127.0.0.1` port and opens it in an Edge app window with its own browser profile. It reuses the Electron `WorldStore`, so worlds keep atomic writes, backups and recovery. The API checks the host, the origin, a per-launch token written into the page, and the window's claim. Only one window can use the worlds at a time. A lock file stops a second server, and the server stops after the window closes, after Quit Game, or when a claim goes five minutes without a heartbeat. Electron packaging is unchanged.
+
+| Check | Result |
+| --- | --- |
+| Tests, type checking, and production and desktop builds pass. | Pass. 61 tests, including 9 launcher tests for static serving, path and host checks, origin and token checks, one window at a time, the world file round trip, malformed calls, and shutdown after close, reload and quit. Type checking now covers `launcher/`. |
+| The game runs in its own window with Smart App Control on. | Pass. The background launcher opened an Edge app window titled WildStrata with its own taskbar entry and no address bar. The page connected within a second. |
+| Worlds are saved as files. | Pass. Through the launcher server, a Survival world was created, saved with a backup, and closed with Quit Game, which saved, closed the window and stopped the server. A scratch data folder was used. |
+| The launcher stops with the window. | Pass. Closing the Edge window stopped the server within a second and removed the lock file. |
+
+Not verified: the close confirmation while a world is open in Edge, pointer lock and mouse mining in the Edge window, the shortcut itself, Chrome as the fallback browser, and sharing worlds with the Electron build in practice.
+
 ### Next milestone proposal
 
 Milestone 5C adds crafting and tools: a recipe list, a workbench block, and picks that shorten mining and are required for some materials. Milestone 5D then adds food, hunger, and the first original creatures.

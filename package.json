@@ -9,9 +9,12 @@
     "build": "vite build",
     "build:desktop": "pnpm build && tsc -p tsconfig.desktop.json",
     "dev:desktop": "pnpm build:desktop && electron .",
+    "launch": "pnpm build && node launcher/launch.js --foreground",
+    "install:shortcut": "pnpm build && node launcher/shortcut.js",
+    "remove:shortcut": "node launcher/shortcut.js --remove",
     "dist:win": "pnpm build:desktop && electron-builder --win --x64 --publish never",
     "dist:win:msi": "pnpm build:desktop && electron-builder --win msi portable --x64 --publish never",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.desktop.json --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.desktop.json --noEmit && tsc -p tsconfig.launcher.json",
     "test": "vitest run --dir test"
   },
   "devDependencies": {

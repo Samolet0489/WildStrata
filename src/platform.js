@@ -1,5 +1,6 @@
 import { between, initialSnapshot, record, validateId, validateMode, validateName, validateSeed, validateSnapshot } from './save-format.js';
 import { preferences } from './preferences.js';
+import { launcherPlatform, launcherToken } from './launcher-client.js';
 
 /** @typedef {import('./save-format.js').Snapshot} Snapshot */
 /** @typedef {import('./save-format.js').WorldListing} WorldListing */
@@ -19,10 +20,13 @@ import { preferences } from './preferences.js';
  * onClose(listener:()=>void):void,
  * onFullscreen(listener:(value:boolean)=>void):void,
  * exit():Promise<void>,
+ * guardClose?(active:()=>boolean):void,
  * }} Platform */
 
 const host = /** @type {Window & {wildstrata?:Platform}} */ (window);
-export const isDesktop = Boolean(host.wildstrata);
+const token = host.wildstrata ? null : launcherToken();
+/** True in the Electron build and the Node launcher, which both save worlds as files. */
+export const isDesktop = Boolean(host.wildstrata || token);
 const prefix = 'wildstrata.world.';
 
 /** @param {string} id */
@@ -95,5 +99,5 @@ const browser = {
   async exit() {},
 };
 
-export const platform = host.wildstrata ?? browser;
+export const platform = host.wildstrata ?? (token ? launcherPlatform(token) : browser);
 

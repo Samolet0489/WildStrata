@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased · Launcher
+
+- Added a Node.js launcher that plays WildStrata in a Microsoft Edge app window, for PCs where Windows 11 Smart App Control blocks the unsigned Electron build. It saves worlds as files in the Electron data folder with the same atomic writes and backups.
+- Added `pnpm install:shortcut` and `pnpm remove:shortcut` for desktop and Start menu shortcuts, and `pnpm launch` to run the launcher in a terminal.
+
 ## Unreleased · Milestone 5B
 
 - Added Survival and Creative game modes, chosen when a world is created. Survival is the default for new worlds.
