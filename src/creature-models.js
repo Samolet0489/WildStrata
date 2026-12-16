@@ -1,4 +1,6 @@
-import { VERTEX_SIZE, faces, triangles } from './mesher.js';
+import { VERTEX_SIZE, faces, packShade, triangles } from './mesher.js';
+import { OPEN_SKY } from './lighting.js';
+import { FADE_TIME } from './creatures.js';
 import { textureUVs } from './textures.js';
 
 /** @typedef {import('./world.js').Vec3} Vec3 */
@@ -31,6 +33,14 @@ export const models = Object.freeze(/** @type {Record<Kind, Part[]>} */ ({
     part([-0.11, 0, -0.03], [-0.05, 0.2, 0.03], 'fowlLeg', { swing: 1, pivot: 0.2 }),
     part([0.05, 0, -0.03], [0.11, 0.2, 0.03], 'fowlLeg', { swing: -1, pivot: 0.2 }),
   ],
+  gloamer: [
+    part([-0.19, 0, -0.07], [-0.05, 0.82, 0.07], 'gloamerHide', { swing: 1, pivot: 0.82 }),
+    part([0.05, 0, -0.07], [0.19, 0.82, 0.07], 'gloamerHide', { swing: -1, pivot: 0.82 }),
+    part([-0.21, 0.82, -0.11], [0.21, 1.4, 0.11], 'gloamerHide'),
+    part([-0.3, 0.46, -0.06], [-0.21, 1.38, 0.06], 'gloamerHide', { swing: -1, pivot: 1.34 }),
+    part([0.21, 0.46, -0.06], [0.3, 1.38, 0.06], 'gloamerHide', { swing: 1, pivot: 1.34 }),
+    part([-0.17, 1.4, -0.17], [0.17, 1.74, 0.17], 'gloamerHide', { front: 'gloamerFace' }),
+  ],
 }));
 
 /** Tile used for each face of a part, in mesher face order: +X, −X, +Y, −Y, +Z, −Z. @param {Part} piece */
@@ -52,9 +62,10 @@ function nearestFace(x, y, z) {
  * Triangles for every creature, with positions relative to the camera. Hurt creatures go in a separate list
  * so the renderer can tint them.
  * @param {readonly Creature[]} creatures @param {Vec3} camera @param {number} maxDistance
+ * @param {(x:number, y:number, z:number) => number} lightAt packed light of the cell at a point
  * @returns {{normal:Float32Array, hurt:Float32Array}}
  */
-export function buildCreatureMeshes(creatures, camera, maxDistance = Infinity) {
+export function buildCreatureMeshes(creatures, camera, maxDistance = Infinity, lightAt = () => OPEN_SKY) {
   /** @type {number[]} */
   const normal = [];
   /** @type {number[]} */
@@ -65,6 +76,9 @@ export function buildCreatureMeshes(creatures, camera, maxDistance = Infinity) {
     const oz = creature.feet[2] - camera[2];
     if (Math.hypot(ox, oz) > maxDistance) continue;
     const vertices = creature.hurt > 0 ? hurt : normal;
+    const light = lightAt(creature.feet[0], creature.feet[1] + 0.5, creature.feet[2]);
+    // A fading creature shrinks toward its feet.
+    const size = Math.max(0, 1 - creature.fading / FADE_TIME);
     const sin = Math.sin(creature.yaw);
     const cos = Math.cos(creature.yaw);
     // Legs swing with the distance walked, and rest when the creature stops.
@@ -91,7 +105,8 @@ export function buildCreatureMeshes(creatures, camera, maxDistance = Infinity) {
           const z0 = (corner[2] ? piece.max[2] : piece.min[2]) - hip;
           const y = pivot + y0 * legCos - z0 * legSin;
           const z = hip + y0 * legSin + z0 * legCos;
-          vertices.push(ox + x * cos - z * sin, oy + y, oz + x * sin + z * cos, uv[index][0], uv[index][1], shown * 2 + shade);
+          vertices.push(ox + (x * cos - z * sin) * size, oy + y * size, oz + (x * sin + z * cos) * size, uv[index][0], uv[index][1],
+            packShade(shown, shade, light));
         }
       }
     }

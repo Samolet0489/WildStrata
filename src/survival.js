@@ -1,4 +1,4 @@
-import { Block, blocks } from './blocks.js';
+import { Block, blocks, supportsPost } from './blocks.js';
 import { Item, foodOf, toolOf } from './items.js';
 import { EYE } from './player.js';
 import { survivalDefaults } from './settings.js';
@@ -253,6 +253,14 @@ export function eat(inventory, vitals) {
   if (!inventory.consumeSelected()) return 'inedible';
   vitals.feed(points);
   return 'ate';
+}
+
+/** Remove a post such as a torch left standing on nothing after the block under it changed. Returns the post's ID,
+ * or air when nothing fell. @param {World} world @param {import('./world.js').Vec3} cell the changed block */
+export function fallenPost(world, [x, y, z]) {
+  const above = world.get(x, y + 1, z);
+  if (!blocks[above]?.post || supportsPost(world.get(x, y, z)) || !world.set(x, y + 1, z, Block.AIR)) return Block.AIR;
+  return above;
 }
 
 /** Break a targeted block with the selected item, collect its drop and any bonus item, and wear the pick.

@@ -20,6 +20,7 @@ const vertexSource = `
   uniform vec2 uLighting;
   varying mediump vec2 vUV;
   varying mediump float vShade;
+  varying mediump float vBlock;
   varying mediump vec2 vGround;
   void main() {
     vec3 offset = aPosition + uOffset;
@@ -27,10 +28,18 @@ const vertexSource = `
     gl_Position = vec4(dot(offset, uRight) * uScale.x, dot(offset, uUp) * uScale.y,
       depth - 0.08, depth);
     vUV = aUV;
-    float side = floor(aShade * 0.5);
+    // aShade packs light × 16 + face × 2 + shade, and light packs sky × 16 + block.
+    float light = floor(aShade / 16.0 + 0.001);
+    float rest = aShade - light * 16.0;
+    float sky = floor(light / 16.0 + 0.001);
+    float block = light - sky * 16.0;
+    float side = floor(rest * 0.5);
+    float shade = rest - side * 2.0;
     float facing = side < 2.0 ? uSun.x : (side < 4.0 ? uSun.y : uSun.z);
     facing *= mod(side, 2.0) < 1.0 ? 1.0 : -1.0;
-    vShade = (aShade - side * 2.0) * (uLighting.x + max(0.0, facing) * uLighting.y);
+    // Each level of light below 15 dims by a fifth. Sky light follows the time of day, and block light does not.
+    vShade = shade * (uLighting.x + max(0.0, facing) * uLighting.y) * max(pow(0.8, 15.0 - sky), 0.04);
+    vBlock = block > 0.5 ? shade * pow(0.8, 15.0 - block) : 0.0;
     vGround = offset.xz;
   }
 `;
@@ -39,8 +48,10 @@ const fragmentSource = `
   precision mediump float;
   varying mediump vec2 vUV;
   varying mediump float vShade;
+  varying mediump float vBlock;
   varying mediump vec2 vGround;
   uniform sampler2D uAtlas;
+  uniform float uHurt;
   uniform bool uOutline;
   uniform vec2 uFog;
   uniform float uHeight;
@@ -53,7 +64,8 @@ const fragmentSource = `
     }
     vec4 tile = texture2D(uAtlas, vUV);
     if (tile.a == 0.0) discard;
-    vec3 color = tile.rgb * vShade * uTint;
+    vec3 light = vShade * uTint + vBlock * vec3(1.0, 0.84, 0.6);
+    vec3 color = tile.rgb * min(light, vec3(1.15)) * mix(vec3(1.0), vec3(1.7, 0.55, 0.5), uHurt);
     vec3 sky = mix(uHorizon, uZenith, gl_FragCoord.y / uHeight);
     if (uUnderwater) sky = vec3(0.20, 0.43, 0.52);
     gl_FragColor = vec4(mix(color, sky, smoothstep(uFog.x, uFog.y, length(vGround))), tile.a);
@@ -109,7 +121,7 @@ export class Renderer {
     this.attributes = ['aPosition', 'aUV', 'aShade'].map(name => gl.getAttribLocation(program, name));
     for (const location of this.attributes) gl.enableVertexAttribArray(location);
     this.uniforms = ['uOffset', 'uRight', 'uUp', 'uForward', 'uScale', 'uOutline', 'uFog', 'uHeight', 'uUnderwater',
-      'uSun', 'uLighting', 'uHorizon', 'uZenith', 'uTint']
+      'uSun', 'uLighting', 'uHorizon', 'uZenith', 'uTint', 'uHurt']
       .map(name => gl.getUniformLocation(program, name));
     const atlas = gl.createTexture();
     this.atlas = atlas;
@@ -224,7 +236,9 @@ export class Renderer {
     if (underwater) gl.clearColor(0.20, 0.43, 0.52, 1);
     else gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    const [offset, right, up, forward, scale, outline, fog, skyHeight, submerged, sun, lighting, horizon, zenith, tint] = uniforms;
+    const [offset, right, up, forward, scale, outline, fog, skyHeight, submerged, sun, lighting, horizon, zenith, tint,
+      flash] = uniforms;
+    gl.uniform1f(flash, 0);
     gl.uniform3fv(sun, light.sun);
     gl.uniform2f(lighting, light.ambient, light.direct);
     gl.uniform3fv(horizon, light.horizon);
@@ -283,12 +297,12 @@ export class Renderer {
       ])) {
         const count = mesh.length / VERTEX_SIZE;
         if (!count) continue;
-        if (hurt) gl.uniform3f(tint, light.tint[0] * 1.7, light.tint[1] * 0.55, light.tint[2] * 0.5);
+        if (hurt) gl.uniform1f(flash, 1);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.creatures);
         gl.bufferData(gl.ARRAY_BUFFER, mesh, gl.DYNAMIC_DRAW);
         this.draw(this.creatures, gl.TRIANGLES, count);
         vertices += count;
-        if (hurt) gl.uniform3fv(tint, light.tint);
+        if (hurt) gl.uniform1f(flash, 0);
       }
     }
     transparent.sort(farthestFirst);

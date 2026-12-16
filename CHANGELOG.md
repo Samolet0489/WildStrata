@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased · Milestone 5G
+
+- Added light. Sky light fills open air and fades into covered space, night dims it, and torches give warm light that does not change with the time of day. Creatures and dropped items are lit where they stand. F3 shows the light where the player stands.
+- Added torches, which stand on solid blocks and drop when the block under them goes, and charcoal, smelted from logs, which also burns. A handle and charcoal make four torches anywhere.
+- Added copper armor: a helm, mail and boots made at a workbench from copper. Armor is worn in three slots, shows above the hearts, reduces creature damage and wears with each hit.
+- Added the gloamer, an original hostile creature that appears in the dark in Survival, chases and strikes the player, and fades in daylight.
+- Moved saves to format version 7 for armor, torches and charcoal. Version 1–6 worlds open with no armor and are written as version 7 on their next save.
+
 ## Unreleased · Milestone 5F
 
 - Changed the controls: Ctrl sprints, and a double tap of W sprints for hosts where Ctrl+W closes the window. Shift crouches. E opens and closes the inventory beside I. Q drops one of the held item and Ctrl+Q the whole stack. Mining and placing moved to the mouse only. Toggle sprint now applies to Ctrl.

@@ -1,5 +1,5 @@
 import { Block } from './blocks.js';
-import { Item, holdable, maxStack, toolOf } from './items.js';
+import { Item, durabilityOf, holdable, maxStack } from './items.js';
 import { cellIndex } from './terrain.js';
 import { chunkCoord, chunkKey, localCoord } from './world.js';
 
@@ -26,6 +26,7 @@ export const smelting = Object.freeze(new Map([
   [Block.SAND, Block.GLASS],
   [Block.COBBLESTONE, Block.STONE],
   [Block.DIRT, Block.BRICKS],
+  [Block.OAK_LOG, Item.CHARCOAL],
 ]));
 
 /** Seconds each fuel burns. One log, for example, smelts three items. */
@@ -35,6 +36,7 @@ export const fuels = Object.freeze(new Map([
   [Block.WORKBENCH, SMELT_TIME * 3],
   [Block.OAK_PLANKS, SMELT_TIME],
   [Item.HANDLE, SMELT_TIME / 4],
+  [Item.CHARCOAL, SMELT_TIME * 2],
 ]));
 
 /** @type {ReadonlySet<number>} */
@@ -175,7 +177,7 @@ export function validFurnaceRecord(value) {
   const [, , , input, fuel, output, burn, burnTotal, progress] = value;
   /** @param {unknown} saved @param {(id:number) => boolean} allowed */
   const stack = (saved, allowed) => saved === null || (Array.isArray(saved) && saved.length === 2 &&
-    Number.isInteger(saved[0]) && holdable(saved[0]) && !toolOf(saved[0]) && allowed(saved[0]) &&
+    Number.isInteger(saved[0]) && holdable(saved[0]) && !durabilityOf(saved[0]) && allowed(saved[0]) &&
     Number.isInteger(saved[1]) && saved[1] >= 1 && saved[1] <= maxStack(saved[0]));
   const number = (/** @type {unknown} */ n, /** @type {number} */ max) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= max;
   return stack(input, id => accepts('input', id)) && stack(fuel, id => accepts('fuel', id)) &&
@@ -273,7 +275,7 @@ export function moveToInventory(furnace, slot, inventory, index) {
     inventory.slots[index] = furnace.take(slot);
     return true;
   }
-  if (target.id === stack.id && !toolOf(target.id)) {
+  if (target.id === stack.id && !durabilityOf(target.id)) {
     const moved = Math.min(stack.count, maxStack(target.id) - target.count);
     if (moved <= 0) return false;
     target.count += moved;

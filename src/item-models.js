@@ -1,6 +1,7 @@
 import { blocks } from './blocks.js';
 import { getItem } from './items.js';
-import { faces, triangles } from './mesher.js';
+import { faces, packShade, triangles } from './mesher.js';
+import { OPEN_SKY } from './lighting.js';
 import { textureUVs } from './textures.js';
 
 /** @typedef {import('./world.js').Vec3} Vec3 */
@@ -22,9 +23,11 @@ function nearestFace(x, y, z) {
 /**
  * Triangles for dropped items, relative to the camera. Blocks spin as small cubes, and other items as flat icons seen
  * from both sides. Items bob gently as they age.
- * @param {readonly ItemDrop[]} drops @param {Vec3} camera @param {number} maxDistance @returns {Float32Array}
+ * @param {readonly ItemDrop[]} drops @param {Vec3} camera @param {number} maxDistance
+ * @param {(x:number, y:number, z:number) => number} lightAt packed light of the cell at a point
+ * @returns {Float32Array}
  */
-export function buildDropMeshes(drops, camera, maxDistance = Infinity) {
+export function buildDropMeshes(drops, camera, maxDistance = Infinity, lightAt = () => OPEN_SKY) {
   /** @type {number[]} */
   const vertices = [];
   for (const drop of drops) {
@@ -35,9 +38,10 @@ export function buildDropMeshes(drops, camera, maxDistance = Infinity) {
     if (Math.hypot(ox, oz) > maxDistance) continue;
     const oy = drop.feet[1] - camera[1] + 0.06 + Math.sin(drop.age * 2.6) * 0.04;
     const yaw = drop.age * 1.7;
+    const light = lightAt(drop.feet[0], drop.feet[1] + 0.1, drop.feet[2]);
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
-    const block = item.block ? blocks[item.id] : null;
+    const block = item.block && !blocks[item.id].post ? blocks[item.id] : null;
     const half = (block ? CUBE : ICON) / 2;
     const height = block ? CUBE : ICON;
     const sides = block ? [0, 1, 2, 3, 4, 5] : [4, 5];
@@ -53,7 +57,7 @@ export function buildDropMeshes(drops, camera, maxDistance = Infinity) {
         // Icons are flat: both faces lie on the same plane, back to back.
         const z = block ? (corner[2] ? half : -half) : 0;
         vertices.push(ox + x * cos - z * sin, oy + y, oz + x * sin + z * cos, uv[index][0], uv[index][1],
-          shown * 2 + faces[shown].shade);
+          packShade(shown, faces[shown].shade, light));
       }
     }
   }

@@ -13,7 +13,7 @@ const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const snapshot = () => initialSnapshot({ id: ID, name: 'Crafted', seed: 7, createdAt: '2026-12-16T10:00:00.000Z', lastPlayedAt: null });
 const slots = (...first) => [...first, ...Array(INVENTORY_SIZE - first.length).fill(null)];
 const legacyPlayer = stacks => ({ feet: [0, 70, 0], yaw: 0, pitch: 0, index: 0, slots: stacks, health: 20, air: 10 });
-const player = stacks => ({ ...legacyPlayer(stacks), food: 20, exhaustion: 0 });
+const player = stacks => ({ ...legacyPlayer(stacks), armor: [null, null, null], food: 20, exhaustion: 0 });
 
 describe('items', () => {
   it('keeps block IDs stable and gives other items IDs from 256', () => {
@@ -159,9 +159,9 @@ describe('save formats 3 to 5', () => {
   it('stores tools with their wear and the workbench in edits', () => {
     const stacks = slots([Item.COPPER_PICK, 1, 12], [Item.HANDLE, 5], [Block.WORKBENCH, 1]);
     const save = { ...snapshot(), player: player(stacks), edits: [['0,0', [[1000, 3, Block.WORKBENCH]]]] };
-    expect(validateSnapshot(save, ID)).toMatchObject({ formatVersion: 6, player: { slots: stacks } });
+    expect(validateSnapshot(save, ID)).toMatchObject({ formatVersion: 7, player: { slots: stacks } });
     const version3 = { ...save, formatVersion: 3, player: legacyPlayer(stacks), furnaces: undefined, drops: undefined };
-    expect(validateSnapshot(version3, ID)).toMatchObject({ formatVersion: 6, player: { slots: stacks, food: 20, exhaustion: 0 }, furnaces: [] });
+    expect(validateSnapshot(version3, ID)).toMatchObject({ formatVersion: 7, player: { slots: stacks, food: 20, exhaustion: 0 }, furnaces: [] });
   });
 
   it('rejects impossible tool stacks', () => {
@@ -174,9 +174,9 @@ describe('save formats 3 to 5', () => {
     }
   });
 
-  it('reads version 2 worlds, which cannot hold tools or workbenches, as version 6', () => {
+  it('reads version 2 worlds, which cannot hold tools or workbenches, as version 7', () => {
     const legacy = { ...snapshot(), formatVersion: 2, player: legacyPlayer(slots([Block.DIRT, 9])), furnaces: undefined, drops: undefined };
-    expect(validateSnapshot(legacy, ID)).toMatchObject({ formatVersion: 6, player: { slots: legacy.player.slots } });
+    expect(validateSnapshot(legacy, ID)).toMatchObject({ formatVersion: 7, player: { slots: legacy.player.slots } });
     expect(() => validateSnapshot({ ...legacy, player: legacyPlayer(slots([Item.HANDLE, 1])) }, ID)).toThrow('player state');
     expect(() => validateSnapshot({ ...legacy, player: legacyPlayer(slots([Block.WORKBENCH, 1])) }, ID)).toThrow('player state');
     expect(() => validateSnapshot({ ...legacy, edits: [['0,0', [[1000, 3, Block.WORKBENCH]]]] }, ID)).toThrow('material edit');

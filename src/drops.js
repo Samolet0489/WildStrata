@@ -1,5 +1,5 @@
 import { Block } from './blocks.js';
-import { holdable, maxStack, toolOf } from './items.js';
+import { durabilityOf, holdable, maxStack } from './items.js';
 import { collides, moveAxis } from './player.js';
 
 /** @typedef {import('./world.js').World} World */
@@ -115,7 +115,7 @@ export class Drops {
   #merge() {
     for (let a = 0; a < this.items.length; a++) {
       const first = this.items[a];
-      if (toolOf(first.stack.id) || !first.grounded) continue;
+      if (durabilityOf(first.stack.id) || !first.grounded) continue;
       for (let b = a + 1; b < this.items.length; b++) {
         const second = this.items[b];
         if (second.stack.id !== first.stack.id || !second.grounded ||

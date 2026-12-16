@@ -61,4 +61,12 @@ export const faunaDefaults = Object.freeze({
   maxSpawnDistance: 44,
   /** Creatures farther than this from the player are released. */
   despawnDistance: 80,
+  /** Hostile creatures kept at once, apart from the passive cap. */
+  hostileCap: 4,
+  hostileInterval: 3,
+  minHostileDistance: 16,
+  maxHostileDistance: 40,
+  /** Hostiles spawn where block light is at most this, and sky light scaled by daylight is at most `darkSky`. */
+  darkBlock: 3,
+  darkSky: 4,
 });

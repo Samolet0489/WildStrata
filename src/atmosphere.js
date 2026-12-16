@@ -19,6 +19,11 @@ function smooth(edge0, edge1, value) {
   return x * x * (3 - 2 * x);
 }
 
+/** How much of the day's sky light reaches the ground: 0 at night to 1 by mid-morning. @param {number} time */
+export function daylight(time) {
+  return smooth(-0.17, 0.31, Math.sin((time - 0.25) * 2 * Math.PI));
+}
+
 /** @param {number} time @returns {Atmosphere} */
 export function atmosphere(time) {
   const orbit = (time - 0.25) * 2 * Math.PI;

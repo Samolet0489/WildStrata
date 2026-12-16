@@ -1,4 +1,4 @@
-import { Block, getBlock } from './blocks.js';
+import { Block, blocks, blocksLight, getBlock } from './blocks.js';
 import { CHUNK_SIZE, HEIGHT, streamingDefaults } from './settings.js';
 import { Terrain, cellIndex } from './terrain.js';
 
@@ -14,7 +14,8 @@ export const chunkCoord = position => Math.floor(position / CHUNK_SIZE);
 export const localCoord = position => position - chunkCoord(position) * CHUNK_SIZE;
 /** @param {number} cx @param {number} cz */
 export const chunkKey = (cx, cz) => `${cx},${cz}`;
-const neighbors = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+// Light reaches into all eight neighbors, so each of them is remeshed when a chunk loads or unloads.
+const neighbors = [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]];
 
 /** @param {Vec3} cell */
 export function affectedChunks([x, , z]) {
@@ -153,7 +154,21 @@ export class World {
     for (const affected of affectedChunks([x, y, z])) {
       if (this.chunks.has(affected)) this.dirtyMeshes.add(affected);
     }
+    // Light can change up to 15 blocks away: relight the chunks around the edit too.
+    if (blocksLight(before) !== blocksLight(material) || blocks[before].light !== blocks[material].light) {
+      this.#dirtyNeighbors(chunk.cx, chunk.cz);
+    }
     return true;
+  }
+
+  /** Packed light of a cell (sky × 16 + block), or null where its chunk is not loaded or not yet lit.
+   * @param {number} x @param {number} y @param {number} z */
+  lightAt(x, y, z) {
+    const chunk = this.chunkAt(chunkCoord(x), chunkCoord(z));
+    if (!chunk?.light) return null;
+    if (y >= HEIGHT) return 15 * 16;
+    if (y < 0) return 0;
+    return chunk.light[cellIndex(localCoord(Math.floor(x)), Math.floor(y), localCoord(Math.floor(z)))];
   }
 }
 

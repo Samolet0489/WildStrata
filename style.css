@@ -99,6 +99,7 @@ kbd { border: 1px solid var(--border); padding: 2px 5px; }
 .hearts i.half { background: linear-gradient(90deg, #d6493f 50%, #3a1f1f 50%); }
 .food i { background: #3a2a1a; border-radius: 50% 50% 45% 45%; clip-path: polygon(50% 0, 62% 14%, 100% 30%, 100% 78%, 72% 100%, 28% 100%, 0 78%, 0 30%, 38% 14%); }
 .food i.full { background: #d98b3a; }
+.armor i { background: #c27a52; clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%); box-shadow: inset 0 2px #e8a77c; }
 .food i.half { background: linear-gradient(90deg, #d98b3a 50%, #3a2a1a 50%); }
 .food.starving i.empty { background: #5a2a1a; }
 .air i { border-radius: 50%; width: 11px; height: 11px; border: 2px solid #9fd6e6; }
@@ -148,3 +149,4 @@ kbd { border: 1px solid var(--border); padding: 2px 5px; }
   button { transition: none; }
   .hurt.flash { animation-duration: 1ms; }
 }
+.armor-row { margin-top: 8px; }

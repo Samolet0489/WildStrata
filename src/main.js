@@ -1,10 +1,10 @@
 import { FIXED_STEP, MAX_FRAME_TIME, Player, editBlock } from './player.js';
 import { Renderer } from './renderer.js';
 import { Block, blocks, placeable } from './blocks.js';
-import { attackOf, countName, foodOf, getItem, itemName, toolOf } from './items.js';
+import { ARMOR_SLOTS, armorOf, attackOf, countName, durabilityOf, foodOf, getItem, itemName, toolOf } from './items.js';
 import { blocker, craft, describeInputs, recipes } from './recipes.js';
 import { HOTBAR_SIZE, INVENTORY_SIZE, Inventory, creativePalette } from './inventory.js';
-import { Mining, Vitals, eat, harvest } from './survival.js';
+import { Mining, Vitals, eat, fallenPost, harvest } from './survival.js';
 import { CHUNK_SIZE, survivalDefaults } from './settings.js';
 import { Fauna } from './creatures.js';
 import { buildCreatureMeshes } from './creature-models.js';
@@ -18,7 +18,8 @@ import { collectEdits, restoreEdits } from './save-format.js';
 import { SaveQueue, autosaveDue } from './save-queue.js';
 import { platform } from './platform.js';
 import { runApp, element } from './app.js';
-import { advanceClock, atmosphere, skyGradient } from './atmosphere.js';
+import { advanceClock, atmosphere, daylight, skyGradient } from './atmosphere.js';
+import { OPEN_SKY } from './lighting.js';
 import { audio } from './audio.js';
 
 /** @typedef {import('./save-format.js').Snapshot} Snapshot */
@@ -49,6 +50,10 @@ function startSession(snapshot, settings, callbacks) {
   const hearts = element('hearts');
   const airView = element('air');
   const foodView = element('food');
+  const armorView = element('armor');
+  const armorGrid = element('inventory-armor');
+  /** Packed light where an entity stands, or open sky before its chunk is lit. @param {number} x @param {number} y @param {number} z */
+  const lightAt = (x, y, z) => world.lightAt(x, y, z) ?? OPEN_SKY;
   const hurt = element('hurt');
   const storageGrid = element('inventory-storage');
   const hotbarGrid = element('inventory-hotbar');
@@ -76,7 +81,7 @@ function startSession(snapshot, settings, callbacks) {
     player.feet = [...snapshot.player.feet];
     player.yaw = snapshot.player.yaw;
     player.pitch = snapshot.player.pitch;
-    inventory = Inventory.restore(snapshot.mode, snapshot.player.slots, snapshot.player.index);
+    inventory = Inventory.restore(snapshot.mode, snapshot.player.slots, snapshot.player.index, snapshot.player.armor);
     vitals.restore(snapshot.player);
   }
   function nearbyMeshesReady() {
@@ -118,8 +123,8 @@ function startSession(snapshot, settings, callbacks) {
   /** Seconds until the held break control can strike a creature again. */
   let attackCooldown = 0;
   let vitalsShown = '';
-  /** The selected inventory slot or furnace slot, waiting for a destination. */
-  /** @type {number|import('./furnace.js').FurnaceSlot|null} */
+  /** The selected inventory, furnace or armor slot, waiting for a destination. */
+  /** @type {number|import('./furnace.js').FurnaceSlot|import('./items.js').ArmorSlot|null} */
   let heldSlot = null;
   /** Whether the open inventory was reached from a workbench, which unlocks its recipes. */
   let atWorkbench = false;
@@ -139,7 +144,7 @@ function startSession(snapshot, settings, callbacks) {
     time: worldTime,
     player: {
       feet: [...player.feet], yaw: player.yaw, pitch: player.pitch, index: inventory.index,
-      slots: inventory.serialize(), ...vitals.serialize(),
+      slots: inventory.serialize(), armor: inventory.serializeArmor(), ...vitals.serialize(),
     },
     edits: collectEdits(world),
     furnaces: furnaces.serialize(world),
@@ -186,17 +191,17 @@ function startSession(snapshot, settings, callbacks) {
     view.id = id;
     view.count = count;
     view.used = used;
-    const tool = toolOf(id);
-    const left = tool ? tool.durability - Math.max(0, used) : 0;
+    const durability = durabilityOf(id);
+    const left = durability ? durability - Math.max(0, used) : 0;
     let name = itemName(id);
-    if (tool) name += ', ' + left + ' of ' + tool.durability + ' uses left';
+    if (durability) name += ', ' + left + ' of ' + durability + (armorOf(id) ? ' hits left' : ' uses left');
     else if (survival && id !== Block.AIR) name += ', ' + count;
     view.amount.textContent = survival && count > 1 ? String(count) : '';
     view.button.title = name;
     view.button.setAttribute('aria-label', name);
-    view.wear.hidden = !tool || used <= 0;
-    if (tool) {
-      const share = left / tool.durability;
+    view.wear.hidden = !durability || used <= 0;
+    if (durability) {
+      const share = left / durability;
       const bar = /** @type {HTMLElement} */ (view.wear.firstElementChild);
       bar.style.width = Math.round(share * 100) + '%';
       bar.className = share <= 0.15 ? 'critical' : share <= 0.4 ? 'low' : '';
@@ -210,6 +215,9 @@ function startSession(snapshot, settings, callbacks) {
   const storageCells = survival
     ? Array.from({ length: INVENTORY_SIZE - HOTBAR_SIZE }, () => slotView(storageGrid))
     : creativePalette.map(() => slotView(storageGrid));
+  const armorCells = ARMOR_SLOTS.map(() => slotView(armorGrid));
+  const armorLabels = { head: 'Head', body: 'Body', feet: 'Feet' };
+  armorGrid.hidden = !survival;
   craftingView.hidden = !survival;
   const recipeViews = recipes.map(entry => {
     const button = document.createElement('button');
@@ -281,9 +289,38 @@ function startSession(snapshot, settings, callbacks) {
       drawSlot(view, inventory.slots[cell + HOTBAR_SIZE]);
       view.button.setAttribute('aria-pressed', String(heldSlot === cell + HOTBAR_SIZE));
     });
+    armorCells.forEach((view, worn) => {
+      const stack = inventory.armor[worn];
+      drawSlot(view, stack);
+      const slot = ARMOR_SLOTS[worn];
+      const label = armorLabels[slot] + ' armor: ' + (stack ? view.button.title : 'empty');
+      if (!stack || !view.button.title.startsWith(armorLabels[slot])) {
+        view.button.title = label;
+        view.button.setAttribute('aria-label', label);
+      }
+      view.button.setAttribute('aria-pressed', String(heldSlot === slot));
+    });
     renderCrafting();
     renderFurnace();
   }
+
+  /** Select a worn armor slot: put on the held inventory piece, or pick up the worn one. @param {number} worn */
+  function chooseArmorSlot(worn) {
+    const slot = ARMOR_SLOTS[worn];
+    if (typeof heldSlot === 'number') {
+      const id = inventory.slots[heldSlot]?.id ?? Block.AIR;
+      const armor = armorOf(id);
+      if (!armor) callbacks.message(itemName(id) + ' cannot be worn.');
+      else if (armor.slot !== slot) callbacks.message(itemName(id) + ' is worn on the ' + armorLabels[armor.slot].toLowerCase() + '.');
+      else if (inventory.equip(heldSlot)) audio.play('place');
+      heldSlot = null;
+    } else if (heldSlot === slot) heldSlot = null;
+    else if (inventory.armor[worn]) heldSlot = slot;
+    saver.mark();
+    renderInventory();
+    showVitals();
+  }
+  armorCells.forEach((view, worn) => view.button.addEventListener('click', () => chooseArmorSlot(worn), options));
 
   /** @param {number} slot */
   function chooseSlot(slot) {
@@ -294,6 +331,10 @@ function startSession(snapshot, settings, callbacks) {
     } else if (typeof heldSlot === 'number') {
       inventory.move(heldSlot, slot);
       heldSlot = null;
+    } else if (heldSlot === 'head' || heldSlot === 'body' || heldSlot === 'feet') {
+      if (!inventory.unequip(ARMOR_SLOTS.indexOf(heldSlot), slot)) callbacks.message('That slot is taken.');
+      heldSlot = null;
+      showVitals();
     } else {
       if (openFurnace && !moveToInventory(furnaces.at(openFurnace), heldSlot, inventory, slot)) {
         callbacks.message('That slot is taken.');
@@ -309,6 +350,7 @@ function startSession(snapshot, settings, callbacks) {
    * @param {import('./furnace.js').FurnaceSlot} slot */
   function chooseFurnaceSlot(slot) {
     if (!openFurnace) return;
+    if (heldSlot === 'head' || heldSlot === 'body' || heldSlot === 'feet') heldSlot = null;
     const furnace = furnaces.at(openFurnace);
     if (typeof heldSlot === 'number') {
       const id = inventory.slots[heldSlot]?.id ?? Block.AIR;
@@ -375,9 +417,13 @@ function startSession(snapshot, settings, callbacks) {
     vitalsView.hidden = !survival;
     if (!survival) return;
     const bubbles = Math.ceil(vitals.air / survivalDefaults.maxAir * 10);
-    const key = vitals.health + ':' + bubbles + ':' + vitals.food;
+    const points = inventory.armorPoints;
+    const key = vitals.health + ':' + bubbles + ':' + vitals.food + ':' + points;
     if (key === vitalsShown) return;
     vitalsShown = key;
+    armorView.hidden = points === 0;
+    armorView.replaceChildren(...Array.from({ length: points }, () => document.createElement('i')));
+    armorView.setAttribute('aria-label', 'Armor ' + points + ' points');
     const heartCount = survivalDefaults.maxHealth / 2;
     hearts.replaceChildren(...Array.from({ length: heartCount }, (_, index) => {
       const icon = document.createElement('i');
@@ -406,6 +452,7 @@ function startSession(snapshot, settings, callbacks) {
 
   /** @param {string} cause */
   function die(cause) {
+    fauna.releaseHostiles();
     breaking = false;
     mining.reset();
     vitals.reset();
@@ -508,6 +555,15 @@ function startSession(snapshot, settings, callbacks) {
       return;
     }
     const material = inventory.selected;
+    if (survival && armorOf(material)) {
+      inventory.equip(inventory.index);
+      audio.play('place');
+      callbacks.message('Put on the ' + itemName(material).toLowerCase() + '.');
+      saver.mark();
+      showSelection();
+      showVitals();
+      return;
+    }
     if (survival && foodOf(material)) {
       const result = eat(inventory, vitals);
       if (result === 'full') callbacks.message('You are not hungry.');
@@ -566,6 +622,7 @@ function startSession(snapshot, settings, callbacks) {
     const hit = pickBlock(world, player.eye, player.direction);
     if (editBlock(world, player, hit, material)) {
       if (material === Block.AIR && hit?.material === Block.FURNACE) furnaces.release(hit.cell);
+      if (material === Block.AIR && hit) fallenPost(world, hit.cell);
       if (material !== Block.AIR) inventory.consumeSelected();
       saver.mark();
       audio.play(material === Block.AIR ? 'break' : 'place');
@@ -814,6 +871,8 @@ function startSession(snapshot, settings, callbacks) {
     if (!result) return;
     if (broken.material === Block.FURNACE) spill(furnaces.release(broken.cell), broken.cell);
     if (result.lost) drops.spill({ id: result.drop, count: result.lost }, center(broken.cell));
+    const post = fallenPost(world, broken.cell);
+    if (post !== Block.AIR) drops.spill({ id: post, count: 1 }, center([broken.cell[0], broken.cell[1] + 1, broken.cell[2]]));
     if (result.bonusLost) drops.spill({ id: result.bonus, count: 1 }, center(broken.cell));
     saver.mark();
     vitals.exert(survivalDefaults.mineExhaustion);
@@ -926,7 +985,23 @@ function startSession(snapshot, settings, callbacks) {
         accumulator -= FIXED_STEP;
       }
       if (survival) mine(Math.min(frameMs, 250) / 1000);
-      fauna.update(world, player.feet, Math.min(frameMs, 250) / 1000);
+      const struck = fauna.update(world, player.feet, Math.min(frameMs, 250) / 1000,
+        { hostiles: survival, daylight: daylight(worldTime) });
+      if (struck && survival) {
+        vitals.damage(inventory.protect(struck));
+        for (const id of inventory.wearArmor()) callbacks.message('Your ' + itemName(id).toLowerCase() + ' broke.');
+        audio.play('hurt');
+        hurt.classList.remove('flash');
+        void hurt.offsetWidth;
+        hurt.classList.add('flash');
+        if (player.grounded) player.velocityY = 4;
+        saver.mark();
+        showVitals();
+        if (vitals.dead) {
+          die('A gloamer caught you.');
+          return;
+        }
+      }
       drops.update(world, Math.min(frameMs, 250) / 1000);
       gather();
     }
@@ -955,8 +1030,8 @@ function startSession(snapshot, settings, callbacks) {
     }
     renderer.render(player, target, settings.radius, underwater, settings.resolution, settings.fov, light,
       playing ? mining.stage : -1, {
-        ...buildCreatureMeshes(fauna.creatures, eye, settings.radius * CHUNK_SIZE),
-        items: buildDropMeshes(drops.items, eye, settings.radius * CHUNK_SIZE),
+        ...buildCreatureMeshes(fauna.creatures, eye, settings.radius * CHUNK_SIZE, lightAt),
+        items: buildDropMeshes(drops.items, eye, settings.radius * CHUNK_SIZE, lightAt),
       });
     if (!playing) {
       sampleStart = time;
@@ -976,7 +1051,11 @@ function startSession(snapshot, settings, callbacks) {
         'Chunk ' + chunkCoord(x) + ' / ' + chunkCoord(z) + ' · ' + world.terrain.column(Math.floor(x), Math.floor(z)).biome,
         'Seed ' + snapshot.info.seed + ' · Radius ' + settings.radius + ' · Time ' + worldTime.toFixed(4),
         'Loaded ' + world.chunks.size + ' · Generation ' + world.pendingGeneration + ' · Mesh ' + world.dirtyMeshes.size +
-          ' · Creatures ' + fauna.creatures.length,
+          ' · Creatures ' + fauna.creatures.length + ' (' + fauna.creatures.filter(c => c.species.hostile).length + ' hostile)',
+        'Light ' + (() => {
+          const light = world.lightAt(Math.floor(x), Math.floor(y + 0.5), Math.floor(z));
+          return light === null ? '—' : 'sky ' + (light >> 4) + ' · block ' + (light & 15);
+        })() + ' · Daylight ' + daylight(worldTime).toFixed(2) + ' · Armor ' + inventory.armorPoints,
         nearestCreature(),
         'Drawn triangles ' + renderer.triangles.toLocaleString(),
         saveStatus + (saver.dirty ? ' · Unsaved progress' : '') + ' · Last save ' +
@@ -1023,6 +1102,8 @@ function startSession(snapshot, settings, callbacks) {
       hearts.replaceChildren();
       airView.replaceChildren();
       foodView.replaceChildren();
+      armorView.replaceChildren();
+      armorGrid.replaceChildren();
       vitalsView.hidden = true;
       debug.textContent = '';
     },

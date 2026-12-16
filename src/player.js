@@ -1,5 +1,5 @@
 import { HEIGHT } from './world.js';
-import { Block, blocks } from './blocks.js';
+import { Block, blocks, supportsPost } from './blocks.js';
 import { MAX_POSITION } from './settings.js';
 
 /** @typedef {import('./world.js').Vec3} Vec3 */
@@ -188,5 +188,7 @@ export function editBlock(world, player, hit, material) {
   const cell = hit.previous;
   if (!cell || overlapsBlock(player.feet, cell)) return false;
   const previous = world.get(...cell);
+  // A post such as a torch stands only on a solid block, and never in water.
+  if (blocks[material]?.post && (previous !== Block.AIR || !supportsPost(world.get(cell[0], cell[1] - 1, cell[2])))) return false;
   return (previous === Block.AIR || previous === Block.WATER) && world.set(...cell, material);
 }

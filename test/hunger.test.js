@@ -175,7 +175,7 @@ describe('eating', () => {
 describe('save formats 4 and 5', () => {
   const snapshot = () => initialSnapshot({ id: ID, name: 'Larder', seed: 7, createdAt: '2026-12-16T10:00:00.000Z', lastPlayedAt: null });
   const slots = (...first) => [...first, ...Array(INVENTORY_SIZE - first.length).fill(null)];
-  const player = { feet: [0, 70, 0], yaw: 0, pitch: 0, index: 0, health: 20, air: 10 };
+  const player = { feet: [0, 70, 0], yaw: 0, pitch: 0, index: 0, health: 20, air: 10, armor: [null, null, null] };
 
   it('stores food items with hunger', () => {
     const stacks = slots([Item.BERRIES, 64], [Item.RAW_HAUNCH, 3], [Item.RAW_FOWL, 1]);
@@ -187,11 +187,12 @@ describe('save formats 4 and 5', () => {
 
   it('rejects food in version 3 files and hunger in older players', () => {
     const version3 = { ...snapshot(), formatVersion: 3, furnaces: undefined, drops: undefined };
-    expect(() => validateSnapshot({ ...version3, player: { ...player, slots: slots([Item.BERRIES, 1]) } }, ID))
+    const { armor, ...older } = player;
+    expect(() => validateSnapshot({ ...version3, player: { ...older, slots: slots([Item.BERRIES, 1]) } }, ID))
       .toThrow('player state');
-    expect(() => validateSnapshot({ ...version3, player: { ...player, slots: slots(), food: 10, exhaustion: 0 } }, ID))
+    expect(() => validateSnapshot({ ...version3, player: { ...older, slots: slots(), food: 10, exhaustion: 0 } }, ID))
       .toThrow('player state');
-    expect(validateSnapshot({ ...version3, player: { ...player, slots: slots([Item.HANDLE, 2]) } }, ID).player)
+    expect(validateSnapshot({ ...version3, player: { ...older, slots: slots([Item.HANDLE, 2]) } }, ID).player)
       .toMatchObject({ food: maxFood, exhaustion: 0 });
   });
 });

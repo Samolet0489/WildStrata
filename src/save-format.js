@@ -2,14 +2,14 @@ import { Block, getBlock } from './blocks.js';
 import { CHUNK_SIZE, HEIGHT, MAX_POSITION, survivalDefaults, terrainDefaults } from './settings.js';
 import { chunkKey } from './world.js';
 import { HOTBAR_SIZE, INVENTORY_SIZE } from './inventory.js';
-import { FIRST_COOKED, FIRST_FOOD, holdable as holdableItem, maxStack, toolOf } from './items.js';
+import { ARMOR_SLOTS, FIRST_COOKED, FIRST_FOOD, FIRST_LIGHT, armorOf, durabilityOf, holdable as holdableItem, maxStack } from './items.js';
 import { MAX_FURNACES, validFurnaceRecord } from './furnace.js';
 import { DESPAWN_TIME, MAX_DROPS } from './drops.js';
 import { cellIndex } from './terrain.js';
 
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 /** Older formats this version reads and upgrades in memory. */
-const UPGRADABLE = [1, 2, 3, 4, 5];
+const UPGRADABLE = [1, 2, 3, 4, 5, 6];
 export const TERRAIN_VERSION = 1;
 export const MAX_EDITS = 1_000_000;
 const CHUNK_LIMIT = Math.ceil(MAX_POSITION / CHUNK_SIZE) + 1;
@@ -19,12 +19,12 @@ const CHUNK_LIMIT = Math.ceil(MAX_POSITION / CHUNK_SIZE) + 1;
 /** @typedef {import('./inventory.js').GameMode} GameMode */
 /** @typedef {import('./inventory.js').SavedStack} SavedStack */
 /** @typedef {{feet:Vec3, yaw:number, pitch:number, index:number, slots:number[]}} PlayerStateV1 */
-/** @typedef {{feet:Vec3, yaw:number, pitch:number, index:number, slots:SavedStack[], health:number, air:number,
- * food:number, exhaustion:number}} PlayerState */
+/** @typedef {{feet:Vec3, yaw:number, pitch:number, index:number, slots:SavedStack[], armor:SavedStack[],
+ * health:number, air:number, food:number, exhaustion:number}} PlayerState */
 /** @typedef {[number, number, number]} SavedEdit */
 /** @typedef {import('./furnace.js').SavedFurnace} SavedFurnace */
 /** @typedef {import('./drops.js').SavedDrop} SavedDrop */
-/** @typedef {{formatVersion:6, terrainVersion:1, info:WorldInfo, terrain:typeof terrainDefaults, mode:GameMode,
+/** @typedef {{formatVersion:7, terrainVersion:1, info:WorldInfo, terrain:typeof terrainDefaults, mode:GameMode,
  * time:number, dayMinutes:number, player:PlayerState|null, edits:[string, SavedEdit[]][], furnaces:SavedFurnace[],
  * drops:SavedDrop[]}} Snapshot */
 /** @typedef {{info:WorldInfo, mode:GameMode, recovered:boolean} | {id:string, error:string}} WorldListing */
@@ -71,10 +71,10 @@ function date(value) {
     Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
 }
 
-/** The last block ID each older save version can contain. Version 3 added the workbench, and version 5 the furnace. */
-/** @param {number} version */
+/** The last block ID each older save version can contain. Version 3 added the workbench, version 5 the furnace,
+ * and version 7 the torch. @param {number} version */
 function lastBlock(version) {
-  return version < 3 ? Block.WATER : version < 5 ? Block.WORKBENCH : Infinity;
+  return version < 3 ? Block.WATER : version < 5 ? Block.WORKBENCH : version < 7 ? Block.FURNACE : Infinity;
 }
 
 /** @param {unknown} material @param {unknown} version */
@@ -113,11 +113,13 @@ function validatePlayerV1(value) {
 }
 
 /** Whether a save of this version could hold an item. Version 2 saves hold only blocks, version 3 saves no food,
- * and version 4 saves no cooked food or furnaces. @param {number} id @param {number} version */
+ * version 4 saves no cooked food or furnaces, and versions 5 and 6 no torches, charcoal or armor.
+ * @param {number} id @param {number} version */
 function knownItem(id, version) {
   if (version < 3) return holdable(id);
   if (!holdableItem(id) || (id < 256 && id > lastBlock(version))) return false;
-  return version >= 5 || id < (version === 4 ? FIRST_COOKED : FIRST_FOOD);
+  if (version >= 7) return true;
+  return id < (version >= 5 ? FIRST_LIGHT : version === 4 ? FIRST_COOKED : FIRST_FOOD);
 }
 
 /** A saved stack: [block or item, count], or [tool, 1, wear] with wear below its durability.
@@ -127,8 +129,8 @@ function savedStack(slot, version) {
   if (!Array.isArray(slot)) return false;
   const [id, count, wear] = slot;
   if (typeof id !== 'number' || !Number.isInteger(count) || !knownItem(id, version)) return false;
-  const tool = toolOf(id);
-  if (tool) return slot.length === 3 && count === 1 && Number.isInteger(wear) && between(wear, 0, tool.durability - 1);
+  const durability = durabilityOf(id);
+  if (durability) return slot.length === 3 && count === 1 && Number.isInteger(wear) && between(wear, 0, durability - 1);
   return slot.length === 2 && between(count, 1, maxStack(id));
 }
 
@@ -136,7 +138,7 @@ function savedStack(slot, version) {
  * @param {unknown} value @param {number} version @returns {PlayerState} */
 function validatePlayer(value, version) {
   const player = record(value);
-  const { slots, health, air, food, exhaustion } = player;
+  const { slots, armor, health, air, food, exhaustion } = player;
   const { maxHealth, maxAir, maxFood, exhaustionPerFood } = survivalDefaults;
   const hunger = version >= 4
     ? between(food, 0, maxFood) && Number.isInteger(food) && between(exhaustion, 0, exhaustionPerFood) &&
@@ -145,11 +147,20 @@ function validatePlayer(value, version) {
   if (!validatePose(player) || !Array.isArray(slots) || slots.length !== INVENTORY_SIZE ||
       !Array.from(slots).every(slot => savedStack(slot, version)) ||
       !between(health, 1, maxHealth) || !Number.isInteger(health) ||
-      !between(air, 0, maxAir) || !hunger) {
+      !between(air, 0, maxAir) || !hunger || !validArmor(armor, version)) {
     throw new InvalidSave('Invalid player state.');
   }
-  if (version < 4) return /** @type {PlayerState} */ (/** @type {unknown} */ ({ ...player, food: maxFood, exhaustion: 0 }));
-  return /** @type {PlayerState} */ (/** @type {unknown} */ (player));
+  const worn = version < 7 ? [null, null, null] : armor;
+  if (version < 4) return /** @type {PlayerState} */ (/** @type {unknown} */ ({ ...player, armor: worn, food: maxFood, exhaustion: 0 }));
+  return /** @type {PlayerState} */ (/** @type {unknown} */ ({ ...player, armor: worn }));
+}
+
+/** Worn armor: head, body and feet, each empty or a piece for that slot. Saves before version 7 have none.
+ * @param {unknown} armor @param {number} version */
+function validArmor(armor, version) {
+  if (version < 7) return armor === undefined;
+  return Array.isArray(armor) && armor.length === ARMOR_SLOTS.length && armor.every((slot, worn) => slot === null ||
+    (savedStack(slot, version) && armorOf(slot[0])?.slot === ARMOR_SLOTS[worn]));
 }
 
 /** Upgrade a Creative-only version 1 player to the version 2 inventory.
@@ -158,14 +169,15 @@ export function migratePlayerV1({ feet, yaw, pitch, index, slots }) {
   return {
     feet: [...feet], yaw, pitch, index,
     slots: [...slots.map(id => /** @type {SavedStack} */ ([id, 1])), ...Array(INVENTORY_SIZE - HOTBAR_SIZE).fill(null)],
+    armor: [null, null, null],
     health: survivalDefaults.maxHealth, air: survivalDefaults.maxAir,
     food: survivalDefaults.maxFood, exhaustion: 0,
   };
 }
 
 /** Validate a stored world. Version 1 worlds are upgraded in memory to Creative worlds. Version 2 worlds, which hold
- * no tools, version 3 worlds, which hold no food or hunger, version 4 worlds, which hold no furnaces, and version 5
- * worlds, which hold no dropped items, read as version 6.
+ * no tools, version 3 worlds, which hold no food or hunger, version 4 worlds, which hold no furnaces, version 5
+ * worlds, which hold no dropped items, and version 6 worlds, which hold no torches or armor, read as version 7.
  * @param {unknown} value @param {string} id @returns {Snapshot} */
 export function validateSnapshot(value, id) {
   const save = record(value);
@@ -265,7 +277,9 @@ function validateFurnaces(value, version, edits) {
   const placed = new Map(edits.map(([key, cells]) => [key, new Map(cells.map(([index, , material]) => [index, material]))]));
   const seen = new Set();
   for (const record of value) {
-    if (!validFurnaceRecord(record)) throw new InvalidSave('Invalid furnace.');
+    if (!validFurnaceRecord(record) || [record[3], record[4], record[5]].some(stack => stack && !knownItem(stack[0], version))) {
+      throw new InvalidSave('Invalid furnace.');
+    }
     const [x, y, z] = record;
     if (![x, y, z].every(Number.isInteger) || Math.abs(x) > MAX_POSITION || Math.abs(z) > MAX_POSITION ||
         y < 1 || y >= HEIGHT) throw new InvalidSave('Invalid furnace.');

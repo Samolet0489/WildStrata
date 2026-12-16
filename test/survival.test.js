@@ -298,7 +298,7 @@ async function withStore(check) {
   }
 }
 
-test('version 1 worlds open as Creative with their hotbar and save as version 6', () => withStore(async (store, base) => {
+test('version 1 worlds open as Creative with their hotbar and save as version 7', () => withStore(async (store, base) => {
   const created = await store.create({ name: 'Legacy', seed: 6138 });
   const id = created.info.id;
   const legacy = {
@@ -308,7 +308,7 @@ test('version 1 worlds open as Creative with their hotbar and save as version 6'
   };
   await writeFile(join(base, 'worlds', id, 'world.json'), JSON.stringify(legacy));
   const { snapshot } = await store.load(id);
-  expect(snapshot.formatVersion).toBe(6);
+  expect(snapshot.formatVersion).toBe(7);
   expect(snapshot.mode).toBe('creative');
   expect(snapshot.edits).toEqual(legacy.edits);
   expect(snapshot.player.slots.slice(0, 9)).toEqual([[1, 1], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1], [7, 1], [8, 1], [9, 1]]);
@@ -320,7 +320,7 @@ test('version 1 worlds open as Creative with their hotbar and save as version 6'
 
   await store.save(id, snapshot);
   const written = JSON.parse(await readFile(join(base, 'worlds', id, 'world.json'), 'utf8'));
-  expect(written).toMatchObject({ formatVersion: 6, mode: 'creative' });
+  expect(written).toMatchObject({ formatVersion: 7, mode: 'creative' });
   expect((await store.list())[0]).toMatchObject({ mode: 'creative' });
   expect(() => validateSnapshot({ ...legacy, player: { ...legacy.player, slots: [1, 2] } }, id)).toThrow('player state');
 }));
@@ -333,7 +333,7 @@ test('survival worlds validate stacks, health, air, food and keep their game mod
   await expect(store.create({ name: 'Bad', seed: 4, mode: 'hardcore' })).rejects.toThrow('Game mode');
   const id = survival.info.id;
   const slots = Array(36).fill(null);
-  const player = { feet: [0, 70, 0], yaw: 0, pitch: 0, index: 0, slots, health: 20, air: 10, food: 20, exhaustion: 0 };
+  const player = { feet: [0, 70, 0], yaw: 0, pitch: 0, index: 0, slots, armor: [null, null, null], health: 20, air: 10, food: 20, exhaustion: 0 };
   expect(validateSnapshot({ ...survival, player }, id).player).toEqual(player);
   const invalid = [
     { ...player, slots: slots.slice(1) },

@@ -252,6 +252,58 @@ patterns.furnaceTop = (x, y) => {
   return patterns.cobble(x, y);
 };
 
+/** Torch: a wooden stick with a glowing head, on a clear background. */
+patterns.torch = (x, y) => {
+  if (x < 7 || x > 8) return [0, 0, 0, 0];
+  if (y <= 1) return x === 7 ? [255, 238, 150] : [255, 214, 110];
+  if (y <= 3) return [246, 158, 58];
+  if (y === 4) return [120, 70, 34];
+  return x === 7 ? [138, 98, 58] : [112, 78, 46];
+};
+/** Charcoal: a dark, cracked lump. */
+patterns.charcoal = (x, y) => {
+  const shape = ((x - 7.5) / 6) ** 2 + ((y - 8.5) / 5) ** 2;
+  if (shape > 1) return [0, 0, 0, 0];
+  if (shape > 0.72) return [28, 26, 26];
+  const n = grain(x, y);
+  return n > 86 ? [92, 86, 82] : (x + y * 2) % 7 === 0 ? [22, 20, 20] : [52, 48, 46];
+};
+
+/** Copper armor icons share a metal ramp with a bright upper edge. @param {(x:number, y:number) => boolean} inside */
+function copperIcon(inside) {
+  /** @param {number} x @param {number} y @returns {Pixel} */
+  return (x, y) => {
+    if (!inside(x, y)) return [0, 0, 0, 0];
+    const edge = !inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1);
+    if (edge) return [112, 62, 42];
+    if (!inside(x, y - 2)) return [232, 156, 110];
+    return grain(x, y) > 78 ? [204, 124, 84] : [182, 104, 70];
+  };
+}
+/** A rounded cap with a nose guard. */
+patterns.copperHelm = copperIcon((x, y) => (y >= 3 && y <= 10 && Math.hypot(x - 7.5, (y - 9) * 1.2) <= 6.5) ||
+  (x >= 7 && x <= 8 && y >= 10 && y <= 13));
+/** A tunic of mail with short sleeves. */
+patterns.copperMail = copperIcon((x, y) => (y >= 2 && y <= 13 && x >= 4 && x <= 11 && !(y <= 3 && x >= 6 && x <= 9)) ||
+  (y >= 2 && y <= 6 && x >= 1 && x <= 14));
+/** A pair of boots. */
+patterns.copperBoots = copperIcon((x, y) => (y >= 5 && y <= 12 && ((x >= 2 && x <= 5) || (x >= 10 && x <= 13))) ||
+  (y >= 10 && y <= 12 && ((x >= 0 && x <= 5) || (x >= 10 && x <= 15))));
+
+/** Gloamer hide: dusky slate with faint violet mottling. */
+patterns.gloamerHide = (x, y) => {
+  const patch = grain(x >> 1, y >> 2);
+  if (patch > 84) return [62, 50, 78];
+  const n = 38 + (grain(x, y) % 9);
+  return [n, n + 2, n + 10];
+};
+/** Gloamer face: the hide, with two pale, glowing eyes and a thin mouth. */
+patterns.gloamerFace = (x, y) => {
+  if (y >= 5 && y <= 7 && ((x >= 3 && x <= 5) || (x >= 10 && x <= 12))) return y === 6 ? [228, 250, 236] : [150, 226, 206];
+  if (y === 11 && x >= 5 && x <= 10) return [22, 18, 28];
+  return patterns.gloamerHide(x, y);
+};
+
 /** Grow deterministic crack paths from the tile center. Each later stage extends the earlier paths. */
 function crackMasks(stages = 4) {
   /** @type {Set<number>[]} */

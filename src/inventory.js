@@ -1,12 +1,12 @@
 import { Block, placeable } from './blocks.js';
-import { MAX_STACK, holdable, maxStack, toolOf } from './items.js';
+import { ARMOR_POINT, ARMOR_SLOTS, MAX_STACK, armorOf, durabilityOf, holdable, maxStack, toolOf } from './items.js';
 
 export { MAX_STACK };
 export const HOTBAR_SIZE = 9;
 export const INVENTORY_SIZE = 36;
 
 /** @typedef {'survival'|'creative'} GameMode */
-/** `wear` counts the uses of a tool. Other stacks have no wear. */
+/** `wear` counts the uses of a tool or the hits armor has taken. Other stacks have no wear. */
 /** @typedef {{id:number, count:number, wear?:number}} Stack */
 /** @typedef {[number, number] | [number, number, number] | null} SavedStack */
 
@@ -20,9 +20,16 @@ export const creativePalette = Object.freeze(
   Array.from({ length: 64 }, (_, id) => id).filter(placeable),
 );
 
+/** @param {SavedStack} saved @returns {Stack|null} */
+function restoreStack(saved) {
+  if (!saved) return null;
+  const [id, count, wear] = saved;
+  return durabilityOf(id) ? { id, count: 1, wear: wear ?? 0 } : { id, count };
+}
+
 /** @param {number} id @param {number} count @returns {Stack} */
 function stack(id, count) {
-  return toolOf(id) ? { id, count: 1, wear: 0 } : { id, count };
+  return durabilityOf(id) ? { id, count: 1, wear: 0 } : { id, count };
 }
 
 /**
@@ -32,6 +39,9 @@ function stack(id, count) {
 export class Inventory {
   /** @type {(Stack|null)[]} */
   slots = Array(INVENTORY_SIZE).fill(null);
+  /** Worn armor, in `ARMOR_SLOTS` order: head, body and feet. */
+  /** @type {(Stack|null)[]} */
+  armor = [null, null, null];
   index = 0;
 
   /** @param {GameMode} mode */
@@ -107,7 +117,7 @@ export class Inventory {
 
   /** Add a whole stack, keeping a tool's wear. @param {Stack} stack @returns {number} the count that did not fit */
   insert(stack) {
-    if (!toolOf(stack.id) || this.creative) return this.add(stack.id, stack.count);
+    if (!durabilityOf(stack.id) || this.creative) return this.add(stack.id, stack.count);
     const empty = this.slots.indexOf(null);
     if (empty < 0) return stack.count;
     this.slots[empty] = { id: stack.id, count: 1, wear: stack.wear ?? 0 };
@@ -144,6 +154,55 @@ export class Inventory {
     if (stack.wear < tool.durability) return false;
     this.slots[this.index] = null;
     return true;
+  }
+
+  /** Total armor points worn. */
+  get armorPoints() {
+    return this.armor.reduce((total, stack) => total + (stack ? armorOf(stack.id)?.points ?? 0 : 0), 0);
+  }
+
+  /** Damage left after worn armor, rounded to whole half hearts and at least one. @param {number} amount */
+  protect(amount) {
+    if (!(amount > 0)) return 0;
+    return Math.max(1, Math.round(amount * Math.max(0, 1 - this.armorPoints * ARMOR_POINT)));
+  }
+
+  /** Put on the armor in an inventory slot, swapping it with any piece already worn there.
+   * @param {number} index @returns {boolean} */
+  equip(index) {
+    const stack = this.slots[index];
+    const armor = stack && armorOf(stack.id);
+    if (!stack || !armor || this.creative) return false;
+    const worn = ARMOR_SLOTS.indexOf(armor.slot);
+    this.slots[index] = this.armor[worn];
+    this.armor[worn] = stack;
+    return true;
+  }
+
+  /** Take off a worn piece into an inventory slot, swapping with armor of the same kind there.
+   * @param {number} worn armor slot index @param {number} index inventory slot @returns {boolean} */
+  unequip(worn, index) {
+    const piece = this.armor[worn];
+    if (!piece || !this.#valid(index)) return false;
+    const target = this.slots[index];
+    if (target && armorOf(target.id)?.slot !== ARMOR_SLOTS[worn]) return false;
+    this.armor[worn] = target;
+    this.slots[index] = piece;
+    return true;
+  }
+
+  /** Wear every worn piece by one hit. Returns the IDs of pieces that broke and were removed. @returns {number[]} */
+  wearArmor() {
+    /** @type {number[]} */
+    const broken = [];
+    this.armor.forEach((stack, worn) => {
+      if (!stack) return;
+      stack.wear = (stack.wear ?? 0) + 1;
+      if (stack.wear < durabilityOf(stack.id)) return;
+      broken.push(stack.id);
+      this.armor[worn] = null;
+    });
+    return broken;
   }
 
   /** Select or fetch a targeted material into the hotbar. @param {number} id */
@@ -195,19 +254,21 @@ export class Inventory {
     return this.slots.map(stack => !stack ? null : stack.wear === undefined ? [stack.id, stack.count] : [stack.id, stack.count, stack.wear]);
   }
 
-  /** Replace every slot from saved stacks. @param {SavedStack[]} slots */
-  load(slots) {
-    this.slots = slots.map(saved => {
-      if (!saved) return null;
-      const [id, count, wear] = saved;
-      return toolOf(id) ? { id, count: 1, wear: wear ?? 0 } : { id, count };
-    });
+  /** @returns {SavedStack[]} */
+  serializeArmor() {
+    return this.armor.map(stack => stack ? [stack.id, stack.count, stack.wear ?? 0] : null);
   }
 
-  /** @param {GameMode} mode @param {SavedStack[]} slots @param {number} index */
-  static restore(mode, slots, index) {
+  /** Replace every slot from saved stacks. @param {SavedStack[]} slots */
+  load(slots) {
+    this.slots = slots.map(restoreStack);
+  }
+
+  /** @param {GameMode} mode @param {SavedStack[]} slots @param {number} index @param {SavedStack[]} armor */
+  static restore(mode, slots, index, armor = [null, null, null]) {
     const inventory = new Inventory(mode);
     inventory.load(slots);
+    inventory.armor = armor.map(restoreStack);
     inventory.select(index);
     return inventory;
   }

@@ -146,7 +146,8 @@ export class Terrain {
       }
       topY = Math.max(topY, crown + 1);
     }
-    return { cx, cz, cells, topY };
+    // Light is filled in when the chunk is meshed, and released with the chunk.
+    return { cx, cz, cells, topY, light: /** @type {Uint8Array|null} */ (null) };
   }
 
   /** @returns {[number, number, number]} */

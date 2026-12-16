@@ -250,7 +250,7 @@ describe('save format 5', () => {
       slots: [[Item.RAW_HAUNCH, 2], ...Array(INVENTORY_SIZE - 1).fill(null)],
     };
     const version4 = { ...snapshot(), formatVersion: 4, edits: [], furnaces: undefined, drops: undefined, player };
-    expect(validateSnapshot(version4, ID)).toMatchObject({ formatVersion: 6, furnaces: [], drops: [] });
+    expect(validateSnapshot(version4, ID)).toMatchObject({ formatVersion: 7, furnaces: [], drops: [] });
     expect(() => validateSnapshot({ ...version4, furnaces: [] }, ID)).toThrow('furnaces');
     expect(() => validateSnapshot({ ...version4, edits }, ID)).toThrow('material edit');
     for (const id of [Item.ROAST_HAUNCH, Block.FURNACE]) {

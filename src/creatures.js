@@ -1,14 +1,17 @@
-import { Block, blocks } from './blocks.js';
+import { Block, blocks, supportsPost } from './blocks.js';
 import { Item } from './items.js';
 import { collides, moveAxis } from './player.js';
 import { HEIGHT, faunaDefaults } from './settings.js';
 
 /** @typedef {import('./world.js').World} World */
 /** @typedef {import('./world.js').Vec3} Vec3 */
-/** @typedef {'mossback'|'pebblefowl'} Kind */
-/** @typedef {Readonly<{kind:Kind, name:string, radius:number, height:number, health:number, speed:number,
- * fleeSpeed:number, drop:Readonly<{id:number, min:number, max:number}>, biomes:readonly string[],
- * ground:readonly number[], group:readonly [number, number]}>} Species */
+/** @typedef {'mossback'|'pebblefowl'|'gloamer'} Kind */
+/**
+ * Hostile species chase a player within `sight` blocks at `chaseSpeed`, and strike for `attack` half hearts.
+ * @typedef {Readonly<{kind:Kind, name:string, radius:number, height:number, health:number, speed:number,
+ * fleeSpeed:number, drop:Readonly<{id:number, min:number, max:number}>|null, biomes:readonly string[],
+ * ground:readonly number[], group:readonly [number, number], hostile:boolean, sight:number, chaseSpeed:number,
+ * attack:number}>} Species */
 
 /** Original passive creatures. Sizes are in blocks, speeds in blocks per second, and health in half hearts. */
 export const species = /** @type {Readonly<Record<Kind, Species>>} */ (Object.freeze({
@@ -17,6 +20,7 @@ export const species = /** @type {Readonly<Record<Kind, Species>>} */ (Object.fr
     kind: 'mossback', name: 'Mossback', radius: 0.4, height: 1.05, health: 8, speed: 1.3, fleeSpeed: 3.6,
     drop: Object.freeze({ id: Item.RAW_HAUNCH, min: 1, max: 2 }),
     biomes: Object.freeze(['Plains', 'Forest']), ground: Object.freeze([Block.GRASS]), group: Object.freeze([2, 4]),
+    hostile: false, sight: 0, chaseSpeed: 0, attack: 0,
   }),
   /** A round, speckled ground bird that blends in with stones, found on plains, mountains and sand. */
   pebblefowl: Object.freeze({
@@ -24,10 +28,24 @@ export const species = /** @type {Readonly<Record<Kind, Species>>} */ (Object.fr
     drop: Object.freeze({ id: Item.RAW_FOWL, min: 1, max: 1 }),
     biomes: Object.freeze(['Plains', 'Mountains', 'Desert']),
     ground: Object.freeze([Block.GRASS, Block.SAND, Block.STONE]), group: Object.freeze([1, 3]),
+    hostile: false, sight: 0, chaseSpeed: 0, attack: 0,
+  }),
+  /** A gaunt, long-armed shade with pale eyes that stalks the dark and fades in daylight. */
+  gloamer: Object.freeze({
+    kind: 'gloamer', name: 'Gloamer', radius: 0.3, height: 1.75, health: 12, speed: 1, fleeSpeed: 0, drop: null,
+    biomes: Object.freeze(/** @type {string[]} */ ([])), ground: Object.freeze(/** @type {number[]} */ ([])),
+    group: Object.freeze([1, 1]),
+    hostile: true, sight: 16, chaseSpeed: 2.6, attack: 3,
   }),
 }));
 
-const kinds = /** @type {Kind[]} */ (Object.keys(species));
+/** Passive species, which spawn by biome in daylight or dark. */
+const kinds = /** @type {Kind[]} */ (Object.keys(species)).filter(kind => !species[kind].hostile);
+/** Seconds between a hostile creature's strikes. */
+export const ATTACK_COOLDOWN = 1;
+/** Seconds a hostile creature takes to fade away in daylight. */
+export const FADE_TIME = 1;
+const PLAYER_RADIUS = 0.29;
 /** Creature physics runs in fixed steps of this many seconds. */
 export const CREATURE_STEP = 1 / 60;
 const GRAVITY = 20;
@@ -64,6 +82,13 @@ export class Creature {
   knock = [0, 0];
   /** Distance walked, which drives the leg swing. */
   stride = 0;
+  /** The point a hostile creature is chasing, or null. */
+  /** @type {Vec3|null} */
+  target = null;
+  /** Seconds until a hostile creature can strike again. */
+  cooldown = 0;
+  /** Seconds a hostile creature has been fading in daylight, or 0. */
+  fading = 0;
 
   /** @param {number} id @param {Species} kind @param {Vec3} feet @param {number} yaw */
   constructor(id, kind, feet, yaw) {
@@ -82,8 +107,13 @@ export class Creature {
   step(world, random, dt) {
     const { speed, fleeSpeed } = this.species;
     this.hurt = Math.max(0, this.hurt - dt);
+    this.cooldown = Math.max(0, this.cooldown - dt);
     this.timer -= dt;
-    if (this.flee > 0) {
+    const chasing = this.target !== null;
+    if (this.target) {
+      this.walking = Math.hypot(this.target[0] - this.feet[0], this.target[2] - this.feet[2]) > this.species.radius + PLAYER_RADIUS;
+      this.heading = Math.atan2(this.target[0] - this.feet[0], -(this.target[2] - this.feet[2]));
+    } else if (this.flee > 0) {
       this.flee -= dt;
       this.walking = true;
       this.heading = Math.atan2(this.feet[0] - this.threat[0], -(this.feet[2] - this.threat[1]));
@@ -97,16 +127,18 @@ export class Creature {
 
     const [x, y, z] = this.feet;
     const water = world.get(Math.floor(x), Math.floor(y + 0.15), Math.floor(z)) === Block.WATER;
-    const pace = this.walking ? (this.flee > 0 ? fleeSpeed : speed) * (water ? 0.6 : 1) : 0;
+    const pace = this.walking ? (chasing ? this.species.chaseSpeed : this.flee > 0 ? fleeSpeed : speed) * (water ? 0.6 : 1) : 0;
     const dx = Math.sin(this.yaw) * pace * dt + this.knock[0] * dt;
     const dz = -Math.cos(this.yaw) * pace * dt + this.knock[1] * dt;
     const fade = Math.max(0, 1 - 6 * dt);
     this.knock[0] *= fade;
     this.knock[1] *= fade;
     if (this.walking && this.flee <= 0 && this.grounded && !water && this.#dropAhead(world)) {
-      // Turn around at a ledge, then keep walking away from it.
-      this.heading = wrap(this.yaw + Math.PI);
-      this.yaw = this.heading;
+      // Turn around at a ledge, then keep walking away from it. A chaser waits at the edge instead.
+      if (!chasing) {
+        this.heading = wrap(this.yaw + Math.PI);
+        this.yaw = this.heading;
+      }
       return;
     }
     const blockedX = !moveAxis(world, this.feet, 0, dx, this.body);
@@ -114,7 +146,7 @@ export class Creature {
     this.stride += Math.hypot(this.feet[0] - x, this.feet[2] - z);
     if ((blockedX || blockedZ) && this.walking) {
       if (this.grounded || water) this.velocityY = STEP_JUMP;
-      else if (this.flee <= 0) this.heading = random() * Math.PI * 2 - Math.PI;
+      else if (this.flee <= 0 && !chasing) this.heading = random() * Math.PI * 2 - Math.PI;
     }
     if (water) {
       // Float with the head above the surface.
@@ -159,6 +191,7 @@ export class Fauna {
   creatures = [];
   #nextId = 1;
   #spawnTimer = 0;
+  #hostileTimer = 0;
   #accumulator = 0;
 
   /** @param {Partial<typeof faunaDefaults>} settings @param {() => number} random */
@@ -167,29 +200,97 @@ export class Fauna {
     this.random = random;
   }
 
-  /** Spawn, move and release creatures around a point. @param {World} world @param {Vec3} center @param {number} dt */
-  update(world, center, dt) {
-    if (!(dt > 0)) return;
-    const { despawnDistance, spawnInterval } = this.settings;
+  /**
+   * Spawn, move and release creatures around a point, the player's feet. With `hostiles`, hostile creatures spawn in
+   * the dark and chase the player, and `daylight` (0 at night to 1 at noon) makes those under open sky fade away.
+   * Returns the damage hostile creatures dealt to the player, before armor.
+   * @param {World} world @param {Vec3} center @param {number} dt
+   * @param {{hostiles?:boolean, daylight?:number}} conditions @returns {number} */
+  update(world, center, dt, { hostiles = false, daylight = 1 } = {}) {
+    if (!(dt > 0)) return 0;
+    const { despawnDistance, spawnInterval, hostileInterval } = this.settings;
     this.creatures = this.creatures.filter(creature => world.isLoaded(creature.feet[0], creature.feet[2]) &&
-      Math.hypot(creature.feet[0] - center[0], creature.feet[2] - center[2]) <= despawnDistance);
+      Math.hypot(creature.feet[0] - center[0], creature.feet[2] - center[2]) <= despawnDistance &&
+      creature.fading < FADE_TIME && (hostiles || !creature.species.hostile));
     this.#spawnTimer += dt;
     if (this.#spawnTimer >= spawnInterval) {
       this.#spawnTimer = 0;
       this.trySpawn(world, center);
     }
+    this.#hostileTimer += dt;
+    if (hostiles && this.#hostileTimer >= hostileInterval) {
+      this.#hostileTimer = 0;
+      this.trySpawnHostile(world, center, daylight);
+    }
+    let damage = 0;
     this.#accumulator = Math.min(this.#accumulator + dt, 0.25);
     while (this.#accumulator >= CREATURE_STEP) {
-      for (const creature of this.creatures) creature.step(world, this.random, CREATURE_STEP);
+      for (const creature of this.creatures) {
+        if (creature.species.hostile) damage += this.#hunt(world, creature, center, daylight);
+        creature.step(world, this.random, CREATURE_STEP);
+      }
       this.#accumulator -= CREATURE_STEP;
     }
+    return damage;
+  }
+
+  /** Aim a hostile creature at the player, strike when in reach, and fade in daylight. Returns damage dealt.
+   * @param {World} world @param {Creature} creature @param {Vec3} player @param {number} daylight */
+  #hunt(world, creature, player, daylight) {
+    const { radius, height, sight, attack } = creature.species;
+    const [x, y, z] = creature.feet;
+    const sky = (world.lightAt(x, y + height - 0.2, z) ?? 0) >> 4;
+    if (creature.fading > 0 || (daylight > 0.5 && sky >= 12)) {
+      creature.fading += CREATURE_STEP;
+      creature.target = null;
+      creature.walking = false;
+      return 0;
+    }
+    const away = Math.hypot(player[0] - x, player[2] - z);
+    creature.target = away <= sight && Math.abs(player[1] - y) < 6 ? player : null;
+    if (!creature.target || creature.cooldown > 0 || away > radius + PLAYER_RADIUS + 0.6 ||
+        player[1] > y + height || player[1] + 1.78 < y) return 0;
+    creature.cooldown = ATTACK_COOLDOWN;
+    return attack;
+  }
+
+  /** Whether a hostile creature may appear in a cell: dark enough, on solid ground, with room for its body.
+   * @param {World} world @param {number} x @param {number} y @param {number} z @param {number} daylight */
+  darkEnough(world, x, y, z, daylight) {
+    const { darkBlock, darkSky } = this.settings;
+    const light = world.lightAt(x, y, z);
+    if (light === null || (light & 15) > darkBlock || (light >> 4) * daylight > darkSky) return false;
+    return supportsPost(world.get(x, y - 1, z)) && !collides(world, [x + 0.5, y, z + 0.5], species.gloamer);
+  }
+
+  /** One attempt to spawn a hostile creature in the dark at a random distance from the player. Returns it or null.
+   * @param {World} world @param {Vec3} center @param {number} daylight */
+  trySpawnHostile(world, center, daylight) {
+    const { hostileCap, minHostileDistance, maxHostileDistance } = this.settings;
+    if (this.creatures.filter(creature => creature.species.hostile).length >= hostileCap) return null;
+    const angle = this.random() * Math.PI * 2;
+    const distance = minHostileDistance + this.random() * (maxHostileDistance - minHostileDistance);
+    const x = Math.floor(center[0] + Math.sin(angle) * distance);
+    const z = Math.floor(center[2] + Math.cos(angle) * distance);
+    if (!world.isLoaded(x, z)) return null;
+    /** @type {number[]} */
+    const spots = [];
+    for (let y = HEIGHT - 3; y > 0; y--) {
+      if (this.darkEnough(world, x, y, z, daylight)) spots.push(y);
+    }
+    if (!spots.length) return null;
+    const y = spots[Math.floor(this.random() * spots.length)];
+    const creature = new Creature(this.#nextId++, species.gloamer, [x + 0.5, y, z + 0.5], this.random() * Math.PI * 2 - Math.PI);
+    this.creatures.push(creature);
+    return creature;
   }
 
   /** One attempt to spawn a group at a random distance from a point. Returns the number spawned.
    * @param {World} world @param {Vec3} center */
   trySpawn(world, center) {
     const { cap, minSpawnDistance, maxSpawnDistance } = this.settings;
-    if (this.creatures.length >= cap) return 0;
+    const passive = this.creatures.filter(creature => !creature.species.hostile).length;
+    if (passive >= cap) return 0;
     const angle = this.random() * Math.PI * 2;
     const distance = minSpawnDistance + this.random() * (maxSpawnDistance - minSpawnDistance);
     const x = Math.floor(center[0] + Math.sin(angle) * distance);
@@ -200,7 +301,7 @@ export class Fauna {
     if (!options.length) return 0;
     const kind = species[options[Math.floor(this.random() * options.length)]];
     const [least, most] = kind.group;
-    const size = Math.min(cap - this.creatures.length, least + Math.floor(this.random() * (most - least + 1)));
+    const size = Math.min(cap - passive, least + Math.floor(this.random() * (most - least + 1)));
     let spawned = 0;
     for (let member = 0; member < size; member++) {
       const mx = member ? x + Math.floor(this.random() * 5) - 2 : x;
@@ -246,15 +347,15 @@ export class Fauna {
   }
 
   /**
-   * Strike a creature from a point. It flashes, is knocked back and flees. A defeated creature is removed and
-   * returns its drop.
+   * Strike a creature from a point. It flashes and is knocked back, and a passive one flees. A defeated creature is
+   * removed and returns its drop, if it has one.
    * @param {Creature} creature @param {number} damage @param {Vec3} from
    * @returns {{defeated:boolean, drop:{id:number, count:number}|null}} */
   strike(creature, damage, from) {
     if (!this.creatures.includes(creature) || !(damage > 0)) return { defeated: false, drop: null };
     creature.health -= damage;
     creature.hurt = HURT_TIME;
-    creature.flee = FLEE_TIME;
+    if (!creature.species.hostile) creature.flee = FLEE_TIME;
     creature.threat = [from[0], from[2]];
     const dx = creature.feet[0] - from[0];
     const dz = creature.feet[2] - from[2];
@@ -263,8 +364,14 @@ export class Fauna {
     if (creature.grounded) creature.velocityY = 4.5;
     if (creature.health > 0) return { defeated: false, drop: null };
     this.creatures.splice(this.creatures.indexOf(creature), 1);
+    if (!creature.species.drop) return { defeated: true, drop: null };
     const { id, min, max } = creature.species.drop;
     return { defeated: true, drop: { id, count: min + Math.floor(this.random() * (max - min + 1)) } };
+  }
+
+  /** Release every hostile creature, when the player is knocked out, so none wait at the spawn. */
+  releaseHostiles() {
+    this.creatures = this.creatures.filter(creature => !creature.species.hostile);
   }
 
   /** Release every creature, when the world closes. */
@@ -272,6 +379,7 @@ export class Fauna {
     this.creatures = [];
     this.#accumulator = 0;
     this.#spawnTimer = 0;
+    this.#hostileTimer = 0;
   }
 }
 

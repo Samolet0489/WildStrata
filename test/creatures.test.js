@@ -36,7 +36,8 @@ function run(fauna, world, seconds, center = [8, TEST_Y, 8]) {
 
 describe('creature species', () => {
   it('are original, passive and drop raw meat', () => {
-    expect(Object.keys(species)).toEqual(['mossback', 'pebblefowl']);
+    expect(Object.keys(species)).toEqual(['mossback', 'pebblefowl', 'gloamer']);
+    expect(species.mossback.hostile || species.pebblefowl.hostile).toBe(false);
     expect(species.mossback.drop).toMatchObject({ id: Item.RAW_HAUNCH, min: 1, max: 2 });
     expect(species.pebblefowl.drop).toMatchObject({ id: Item.RAW_FOWL, min: 1, max: 1 });
     for (const [kind, parts] of Object.entries(models)) {
@@ -223,7 +224,7 @@ describe('creature models', () => {
       expect(Math.abs(normal[index] + camera[0] - mossback.feet[0])).toBeLessThan(1);
       expect(normal[index + 1] + camera[1] - mossback.feet[1]).toBeGreaterThanOrEqual(-0.01);
       expect(Math.abs(normal[index + 2] + camera[2] - mossback.feet[2])).toBeLessThan(1);
-      expect(Math.floor(normal[index + 5] / 2)).toBeLessThan(6);
+      expect(Math.floor((normal[index + 5] % 16) / 2)).toBeLessThan(6);
     }
     expect(buildCreatureMeshes(fauna.creatures, camera, 3).normal.length).toBe(0);
     mossback.walking = true;

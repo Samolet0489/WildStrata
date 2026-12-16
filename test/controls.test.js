@@ -217,6 +217,6 @@ describe('save format 6', () => {
     expect(() => validateSnapshot({ ...snapshot(), drops: undefined }, ID)).toThrow('dropped items');
     expect(() => validateSnapshot({ ...snapshot(), drops: Array(MAX_DROPS + 1).fill(record) }, ID)).toThrow('dropped items');
     expect(() => validateSnapshot({ ...snapshot(), formatVersion: 5, drops: [record] }, ID)).toThrow('dropped items');
-    expect(validateSnapshot({ ...snapshot(), formatVersion: 5, drops: undefined }, ID)).toMatchObject({ formatVersion: 6, drops: [] });
+    expect(validateSnapshot({ ...snapshot(), formatVersion: 5, drops: undefined }, ID)).toMatchObject({ formatVersion: 7, drops: [] });
   });
 });

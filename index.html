@@ -79,6 +79,7 @@
         <p id="inventory-help">Select a stack, then select another slot to move, swap or combine it.</p>
         <div id="inventory-storage" class="inventory-grid" role="group" aria-label="Backpack"></div>
         <div id="inventory-hotbar" class="inventory-grid hotbar-row" role="group" aria-label="Hotbar"></div>
+        <div id="inventory-armor" class="inventory-grid armor-row" role="group" aria-label="Armor: head, body and feet"></div>
         <section id="crafting" class="crafting" aria-labelledby="crafting-title">
           <h3 id="crafting-title">Crafting</h3>
           <p id="crafting-help" class="hint">Picks need a workbench. Place one, then use it with the place control.</p>
@@ -138,7 +139,7 @@
                 <div><dt>Sprint</dt><dd>Ctrl / double-tap W</dd></div>
                 <div><dt>Crouch</dt><dd>Shift</dd></div>
                 <div><dt>Remove (hold in Survival) / strike</dt><dd>Left click</dd></div>
-                <div><dt>Place / eat / use workbench or furnace</dt><dd>Right click</dd></div>
+                <div><dt>Place / eat / wear / use workbench or furnace</dt><dd>Right click</dd></div>
                 <div><dt>Pick block</dt><dd>Middle click / R</dd></div>
                 <div><dt>Select slot</dt><dd>1–9 / wheel</dd></div>
                 <div><dt>Inventory</dt><dd>E / I</dd></div>
@@ -194,6 +195,7 @@
       <div class="inventory">
         <p id="selected" aria-live="polite"></p>
         <div id="vitals" class="vitals" hidden>
+          <div id="armor" class="meter armor" role="img" hidden></div>
           <div id="hearts" class="meter hearts" role="img"></div>
           <div id="food" class="meter food" role="img"></div>
           <div id="air" class="meter air" role="img" hidden></div>
