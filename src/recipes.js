@@ -20,6 +20,7 @@ export const recipes = Object.freeze([
   recipe('furnace', { id: Block.FURNACE, count: 1 }, [{ id: Block.COBBLESTONE, count: 8 }], true),
   recipe('torch', { id: Block.TORCH, count: 4 }, [{ id: Item.HANDLE, count: 1 }, { id: Item.CHARCOAL, count: 1 }]),
   recipe('coal-torch', { id: Block.TORCH, count: 4 }, [{ id: Item.HANDLE, count: 1 }, { id: Item.COAL, count: 1 }]),
+  recipe('gloam-lantern', { id: Block.GLOAM_LANTERN, count: 1 }, [{ id: Item.GLOAM_SHARD, count: 2 }, { id: Block.GLASS, count: 1 }], true),
   recipe('copper-helm', { id: Item.COPPER_HELM, count: 1 }, [{ id: Block.COPPER, count: 3 }], true),
   recipe('copper-mail', { id: Item.COPPER_MAIL, count: 1 }, [{ id: Block.COPPER, count: 5 }], true),
   recipe('copper-boots', { id: Item.COPPER_BOOTS, count: 1 }, [{ id: Block.COPPER, count: 2 }], true),

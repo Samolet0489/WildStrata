@@ -241,8 +241,8 @@ describe('the gloamer', () => {
     return world;
   }
 
-  it('is original, hostile and drops nothing', () => {
-    expect(species.gloamer).toMatchObject({ hostile: true, drop: null, attack: 3 });
+  it('is original and hostile, and drops gloam shards', () => {
+    expect(species.gloamer).toMatchObject({ hostile: true, drop: { id: Item.GLOAM_SHARD, min: 1, max: 2 }, attack: 3 });
     expect(models.gloamer.length).toBeGreaterThan(4);
     for (const piece of models.gloamer) {
       for (const axis of [0, 2]) {
@@ -300,7 +300,7 @@ describe('the gloamer', () => {
     fauna.strike(hunter, 4, player);
     expect(hunter.flee).toBe(0);
     expect(hunter.hurt).toBeGreaterThan(0);
-    expect(fauna.strike(hunter, 20, player)).toEqual({ defeated: true, drop: null });
+    expect(fauna.strike(hunter, 20, player)).toMatchObject({ defeated: true, drop: { id: Item.GLOAM_SHARD } });
   });
 
   it('fades away in daylight under open sky and shrinks as it goes', () => {
@@ -337,7 +337,7 @@ describe('save format 7', () => {
     ]) expect(() => validateSnapshot({ ...save, player: { ...player, armor: bad } }, ID)).toThrow('player state');
     expect(() => validateSnapshot({ ...save, player: { ...player, armor: undefined } }, ID)).toThrow('player state');
     const version6 = { ...snapshot(), formatVersion: 6, terrainVersion: 1, player };
-    expect(validateSnapshot(version6, ID)).toMatchObject({ formatVersion: 8, player: { armor: [null, null, null] } });
+    expect(validateSnapshot(version6, ID)).toMatchObject({ formatVersion: 9, player: { armor: [null, null, null] } });
     expect(() => validateSnapshot({ ...version6, player: { ...player, armor: [null, null, null] } }, ID)).toThrow('player state');
     expect(() => validateSnapshot({ ...version6, player: { ...player, slots: slots([Item.CHARCOAL, 1]) } }, ID)).toThrow('player state');
     expect(() => validateSnapshot({ ...version6, player: { ...player, slots: slots([Block.TORCH, 1]) } }, ID)).toThrow('player state');

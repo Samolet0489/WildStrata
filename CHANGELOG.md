@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Milestone 6B
+
+- Gloamers now find their way to the player through tunnels and around walls. They climb one-block steps, drop down ledges of up to three blocks, never route through unloaded terrain, and wait at the closest point they can reach when the player is out of reach.
+- Defeated gloamers drop one or two gloam shards. Two shards and a glass make a gloam lantern at a workbench, a block that gives the brightest light.
+- Moved saves to format version 9 for gloam shards and lanterns. Version 1–8 worlds open unchanged and are written as version 9 on their next save.
+
 ### Milestone 6A
 
 - Added terrain v2 for new worlds: winding tunnels and caverns below the same surface, with occasional dry entrances on hills and mountains. Caves keep a floor over bedrock and never open into the sea.

@@ -188,7 +188,7 @@ describe('coal', () => {
   });
 });
 
-describe('save format 8', () => {
+describe('save formats 8 and 9', () => {
   const info = { id: ID, name: 'Hollow', seed: 12, createdAt: '2026-12-19T10:00:00.000Z', lastPlayedAt: null };
   const slots = (/** @type {unknown[]} */ ...first) => [...first, ...Array(36 - first.length).fill(null)];
   const player = { feet: [0, 70, 0], yaw: 0, pitch: 0, index: 0, slots: slots(), armor: [null, null, null],
@@ -197,16 +197,18 @@ describe('save format 8', () => {
   it('creates new worlds with terrain v2 and stores coal', () => {
     const snapshot = initialSnapshot(info);
     expect(snapshot).toMatchObject({ formatVersion: SAVE_VERSION, terrainVersion: LATEST_TERRAIN });
-    expect(SAVE_VERSION).toBe(8);
+    expect(SAVE_VERSION).toBe(9);
     const save = { ...snapshot, player: { ...player, slots: slots([Item.COAL, 5], [Block.COAL_SEAM, 2]) },
       edits: [['0,0', [[1000, Block.COAL_SEAM, Block.AIR]]]] };
     expect(validateSnapshot(save, ID).player?.slots.slice(0, 2)).toEqual([[Item.COAL, 5], [Block.COAL_SEAM, 2]]);
     expect(validateSnapshot({ ...snapshot, terrainVersion: 1 }, ID).terrainVersion).toBe(1);
+    // A version 8 world from milestone 6A keeps terrain v2 and its coal.
+    expect(validateSnapshot({ ...save, formatVersion: 8 }, ID)).toMatchObject({ formatVersion: 9, terrainVersion: 2 });
   });
 
   it('keeps older worlds on terrain v1 and rejects coal in them', () => {
     const version7 = { ...initialSnapshot(info), formatVersion: 7, terrainVersion: 1, player };
-    expect(validateSnapshot(version7, ID)).toMatchObject({ formatVersion: 8, terrainVersion: 1 });
+    expect(validateSnapshot(version7, ID)).toMatchObject({ formatVersion: 9, terrainVersion: 1 });
     expect(() => validateSnapshot({ ...version7, terrainVersion: 2 }, ID)).toThrow('terrain version');
     expect(() => validateSnapshot({ ...version7, player: { ...player, slots: slots([Item.COAL, 1]) } }, ID)).toThrow('player state');
     expect(() => validateSnapshot({ ...version7, edits: [['0,0', [[1000, 0, Block.COAL_SEAM]]]] }, ID)).toThrow('material edit');

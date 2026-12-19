@@ -298,7 +298,7 @@ async function withStore(check) {
   }
 }
 
-test('version 1 worlds open as Creative with their hotbar and save as version 8', () => withStore(async (store, base) => {
+test('version 1 worlds open as Creative with their hotbar and save as version 9', () => withStore(async (store, base) => {
   const created = await store.create({ name: 'Legacy', seed: 6138 });
   const id = created.info.id;
   const legacy = {
@@ -308,7 +308,7 @@ test('version 1 worlds open as Creative with their hotbar and save as version 8'
   };
   await writeFile(join(base, 'worlds', id, 'world.json'), JSON.stringify(legacy));
   const { snapshot } = await store.load(id);
-  expect(snapshot.formatVersion).toBe(8);
+  expect(snapshot.formatVersion).toBe(9);
   expect(snapshot.mode).toBe('creative');
   expect(snapshot.edits).toEqual(legacy.edits);
   expect(snapshot.player.slots.slice(0, 9)).toEqual([[1, 1], [2, 1], [3, 1], [4, 1], [5, 1], [6, 1], [7, 1], [8, 1], [9, 1]]);
@@ -320,7 +320,7 @@ test('version 1 worlds open as Creative with their hotbar and save as version 8'
 
   await store.save(id, snapshot);
   const written = JSON.parse(await readFile(join(base, 'worlds', id, 'world.json'), 'utf8'));
-  expect(written).toMatchObject({ formatVersion: 8, mode: 'creative' });
+  expect(written).toMatchObject({ formatVersion: 9, mode: 'creative' });
   expect((await store.list())[0]).toMatchObject({ mode: 'creative' });
   expect(() => validateSnapshot({ ...legacy, player: { ...legacy.player, slots: [1, 2] } }, id)).toThrow('player state');
 }));

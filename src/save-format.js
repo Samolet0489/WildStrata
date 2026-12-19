@@ -2,14 +2,14 @@ import { Block, getBlock } from './blocks.js';
 import { CHUNK_SIZE, HEIGHT, MAX_POSITION, survivalDefaults, terrainDefaults } from './settings.js';
 import { chunkKey } from './world.js';
 import { HOTBAR_SIZE, INVENTORY_SIZE } from './inventory.js';
-import { ARMOR_SLOTS, FIRST_COOKED, FIRST_FOOD, FIRST_LIGHT, FIRST_ORE, armorOf, durabilityOf, holdable as holdableItem, maxStack } from './items.js';
+import { ARMOR_SLOTS, FIRST_COOKED, FIRST_FOOD, FIRST_LIGHT, FIRST_ORE, FIRST_GLOAM, armorOf, durabilityOf, holdable as holdableItem, maxStack } from './items.js';
 import { MAX_FURNACES, validFurnaceRecord } from './furnace.js';
 import { DESPAWN_TIME, MAX_DROPS } from './drops.js';
 import { LATEST_TERRAIN, TERRAIN_VERSIONS, cellIndex } from './terrain.js';
 
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 /** Older formats this version reads and upgrades in memory. */
-const UPGRADABLE = [1, 2, 3, 4, 5, 6, 7];
+const UPGRADABLE = [1, 2, 3, 4, 5, 6, 7, 8];
 /** The terrain generator new worlds use. Worlds keep the generator they were made with. */
 export const TERRAIN_VERSION = LATEST_TERRAIN;
 export const MAX_EDITS = 1_000_000;
@@ -25,7 +25,7 @@ const CHUNK_LIMIT = Math.ceil(MAX_POSITION / CHUNK_SIZE) + 1;
 /** @typedef {[number, number, number]} SavedEdit */
 /** @typedef {import('./furnace.js').SavedFurnace} SavedFurnace */
 /** @typedef {import('./drops.js').SavedDrop} SavedDrop */
-/** @typedef {{formatVersion:8, terrainVersion:1|2, info:WorldInfo, terrain:typeof terrainDefaults, mode:GameMode,
+/** @typedef {{formatVersion:9, terrainVersion:1|2, info:WorldInfo, terrain:typeof terrainDefaults, mode:GameMode,
  * time:number, dayMinutes:number, player:PlayerState|null, edits:[string, SavedEdit[]][], furnaces:SavedFurnace[],
  * drops:SavedDrop[]}} Snapshot */
 /** @typedef {{info:WorldInfo, mode:GameMode, recovered:boolean} | {id:string, error:string}} WorldListing */
@@ -73,10 +73,10 @@ function date(value) {
 }
 
 /** The last block ID each older save version can contain. Version 3 added the workbench, version 5 the furnace,
- * version 7 the torch, and version 8 the coal seam. @param {number} version */
+ * version 7 the torch, version 8 the coal seam, and version 9 the gloam lantern. @param {number} version */
 function lastBlock(version) {
   return version < 3 ? Block.WATER : version < 5 ? Block.WORKBENCH : version < 7 ? Block.FURNACE :
-    version < 8 ? Block.TORCH : Infinity;
+    version < 8 ? Block.TORCH : version < 9 ? Block.COAL_SEAM : Infinity;
 }
 
 /** @param {unknown} material @param {unknown} version */
@@ -115,12 +115,13 @@ function validatePlayerV1(value) {
 }
 
 /** Whether a save of this version could hold an item. Version 2 saves hold only blocks, version 3 saves no food,
- * version 4 saves no cooked food or furnaces, versions 5 and 6 no torches, charcoal or armor, and version 7 no coal.
+ * version 4 saves no cooked food or furnaces, versions 5 and 6 no torches, charcoal or armor, version 7 no coal, and version 8 no gloam shards.
  * @param {number} id @param {number} version */
 function knownItem(id, version) {
   if (version < 3) return holdable(id);
   if (!holdableItem(id) || (id < 256 && id > lastBlock(version))) return false;
-  if (version >= 8) return true;
+  if (version >= 9) return true;
+  if (version === 8) return id < FIRST_GLOAM;
   if (version === 7) return id < FIRST_ORE;
   return id < (version >= 5 ? FIRST_LIGHT : version === 4 ? FIRST_COOKED : FIRST_FOOD);
 }
@@ -180,8 +181,9 @@ export function migratePlayerV1({ feet, yaw, pitch, index, slots }) {
 
 /** Validate a stored world. Version 1 worlds are upgraded in memory to Creative worlds. Version 2 worlds, which hold
  * no tools, version 3 worlds, which hold no food or hunger, version 4 worlds, which hold no furnaces, version 5
- * worlds, which hold no dropped items, version 6 worlds, which hold no torches or armor, and version 7 worlds, which
- * hold no coal, read as version 8. Every world before version 8 keeps terrain v1.
+ * worlds, which hold no dropped items, version 6 worlds, which hold no torches or armor, version 7 worlds, which
+ * hold no coal, and version 8 worlds, which hold no gloam shards or lanterns, read as version 9. Every world before
+ * version 8 keeps terrain v1.
  * @param {unknown} value @param {string} id @returns {Snapshot} */
 export function validateSnapshot(value, id) {
   const save = record(value);
@@ -198,7 +200,7 @@ export function validateSnapshot(value, id) {
     throw new InvalidSave('Missing world versions.');
   }
   // Terrain v2 arrived with save version 8, so older saves always use terrain v1.
-  if (version !== SAVE_VERSION && terrainVersion !== 1) throw new InvalidSave('Invalid terrain version for this save.');
+  if (/** @type {number} */ (version) < 8 && terrainVersion !== 1) throw new InvalidSave('Invalid terrain version for this save.');
   const info = record(save.info);
   const seed = validateSeed(info.seed);
   if (validateId(info.id) !== id || validateName(info.name) !== info.name || !date(info.createdAt) ||

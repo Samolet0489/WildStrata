@@ -347,3 +347,32 @@ Generating a v2 chunk takes about 1.0–1.7 ms warm against 0.2 ms for v1, and c
 The preview checks moved the player by editing the world in browser storage, and pointed the view by dragging, since tapped arrow keys did not turn it. The browser tool cannot hold a mouse button, so coal was not mined in play. Its drop, fuel and recipe are covered by tests. Another preview server and a Survival world already in browser storage belonged to a separate session and were left alone. The shared settings were returned to radius 4 with F3 off.
 
 Not verified: the packaged desktop game and the launcher with terrain v2, opening a 0.2.0 world in play, mining coal and burning it in play, and fighting a gloamer in a cave. Mesh data and draw counts underground are the main cost of caves. Culling enclosed cave faces is a candidate for later work.
+
+### Milestone 6B · Gloamer pathfinding and reward
+
+Implemented on `feature/gloamer-pathfinding`, started from the 6A commit `cb0f661`, which is open for review as pull request #1. Before work began, the 143 tests, both type checks and the production build passed.
+
+| Acceptance criterion | Result |
+| --- | --- |
+| A gloamer that sees the player finds a walkable route to them through tunnels and around walls: it steps up one block, drops at most three, needs room for its body, and never routes through unloaded terrain. When the player cannot be reached, it goes to the nearest reachable point instead of walking into a wall. | Pass. `src/pathfinding.js` runs A* over cells a body can stand in, with side, diagonal, step-up and drop moves. Tests check a route around a 19-block wall, a step up and a refused two-block wall, a three-block drop and a refused four-block drop, a refused one-block-high hole, a route that stops at the edge of loaded chunks, and a route along a seed 0 v2 tunnel. In headless chases, a gloamer reached the player behind a wall in 6.9 s and out of a three-sided pocket in 8.7 s, where the straight chase of 0.2.0 never did. A gloamer facing an unreachable player waits at the foot of the wall, and forgets its route when the chase ends. |
+| Route searches are DOM-free, bounded in cells per search and searches per frame, re-planned on a timer or when the player moves, and released with the creature. Gloamer chases cost no more than a measured share of the frame. | Pass. A search expands at most 600 cells within 24 blocks, plans at most one route per creature update, and plans again every 0.5 s or when the player moves 1.5 blocks. Routes end next to the player, since a strike only needs reach. See below for cost. |
+| Defeating a gloamer gives a reward: gloam shards, which craft into a gloam lantern, a placeable block that gives full light. New block and item IDs are appended, and existing IDs are unchanged. | Pass. The gloam lantern is block 18 and the gloam shard item 270. A gloamer drops one or two shards. Two shards and a glass make a lantern at a workbench, and a test checks that it lights a sealed room at level 15. |
+| Saves move to format version 9 for the lantern and shards. Version 1–8 worlds open unchanged. | Pass. Version 8 saves reject shards and lanterns, and keep their terrain version. In the preview, the format 8 world from 6A opened in the new build and was written back as format 9 with terrain v2 and its edits. |
+| A gloamer in a v2 cave reaches the player around a corner and over a step in the preview, and defeating it drops shards. | Partly verified. In this session the browser pane delivered about one frame a second in a world, while script tasks stayed under 60 ms, so a live chase could not be judged there. The same cave chase was run headless in the game's own creature code on seed 0 terrain v2, where a gloamer took a 28-cell route down and around rock and struck the player in 4.3 s. The shard drop is covered by tests. A live play-test is still owed. |
+| README, roadmap and changelog describe the milestone. Tests, type checking, and production and desktop builds pass. | Pass. 157 tests, both type checks, the Vite build and the Electron main and preload compile pass. |
+
+### Chase cost
+
+Measured in Node.js 26 on seed 0 terrain v2, in the same harness for every row.
+
+| Measurement | Result |
+| --- | --- |
+| One route search between random cave cells up to 16 blocks apart, 1,500 searches | 0.84 ms median, 1.56 ms p95, 5.56 ms max |
+| A creature update with four gloamers chasing along a winding cave, 3,600 updates | 0.044 ms median, 0.27 ms p95, 4.6 ms max, against 0.075 / 0.15 / 2.2 ms with route planning off |
+| Time to first strike over 120 reachable cave pairs 6–15 blocks apart | All 120 reached, 3.6 s median, against 119 reached and 3.5 s with route planning off |
+
+A first version read cells through `World.get` and cost 4.9 ms median and 8.5 ms p95 per search, so searches now read chunk arrays directly and remember each cell's footing. Gloamers also steer toward the farthest route cell they can walk to in a straight line, which brought chase times in open caves level with the straight chase. One route search per update keeps the worst frame near 5 ms with several gloamers hunting.
+
+### Verification notes
+
+Routes cover cell centers, so a gloamer will not stand on the edge of a block the way collision allows. In one cave a straight chaser struck from such a perch below the player, while a routed gloamer walked the long way round. The preview server and the Survival world already in browser storage belong to another session and were left alone. The shared settings were returned to F3 off.

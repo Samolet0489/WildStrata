@@ -69,4 +69,10 @@ export const faunaDefaults = Object.freeze({
   /** Hostiles spawn where block light is at most this, and sky light scaled by daylight is at most `darkSky`. */
   darkBlock: 3,
   darkSky: 4,
+  /** Route searches for chasing hostiles allowed in one update, cells each may expand, and seconds between
+   * re-planning a route. A route is also re-planned when the player moves `repathDistance` blocks from its goal. */
+  routesPerUpdate: 1,
+  routeNodes: 600,
+  repathInterval: 0.5,
+  repathDistance: 1.5,
 });

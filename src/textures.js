@@ -284,6 +284,23 @@ patterns.coal = (x, y) => {
   return grain(x, y) > 82 ? [70, 72, 80] : [38, 38, 44];
 };
 
+/** Gloam lantern: a dark iron frame around a pale, glowing violet core. */
+patterns.gloamLantern = (x, y) => {
+  const edge = Math.min(x, y, 15 - x, 15 - y);
+  if (edge === 0) return [36, 32, 44];
+  if (edge === 1 || x === 7 || x === 8) return grain(x, y) > 70 ? [70, 64, 82] : [52, 48, 62];
+  const glow = 1 - Math.hypot(x - 7.5, y - 7.5) / 9;
+  const n = grain(x, y) % 12;
+  return [Math.round(196 + 50 * glow) + n, Math.round(176 + 60 * glow) + n, 250];
+};
+/** Gloam shard: a slim crystal of pale violet light. */
+patterns.gloamShard = (x, y) => {
+  const across = Math.abs((x - 7.5) + (y - 8) * 0.35);
+  if (y < 2 || y > 14 || across > 3.2 - Math.abs(y - 8) * 0.38) return [0, 0, 0, 0];
+  if (across > 2.2 - Math.abs(y - 8) * 0.3) return [118, 96, 170];
+  return x < 8 ? [242, 232, 255] : [198, 178, 246];
+};
+
 /** Copper armor icons share a metal ramp with a bright upper edge. @param {(x:number, y:number) => boolean} inside */
 function copperIcon(inside) {
   /** @param {number} x @param {number} y @returns {Pixel} */

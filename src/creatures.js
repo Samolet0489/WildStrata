@@ -2,6 +2,7 @@ import { Block, blocks, supportsPost } from './blocks.js';
 import { Item } from './items.js';
 import { collides, moveAxis } from './player.js';
 import { HEIGHT, faunaDefaults } from './settings.js';
+import { MAX_DROP, findRoute, standable } from './pathfinding.js';
 
 /** @typedef {import('./world.js').World} World */
 /** @typedef {import('./world.js').Vec3} Vec3 */
@@ -30,9 +31,11 @@ export const species = /** @type {Readonly<Record<Kind, Species>>} */ (Object.fr
     ground: Object.freeze([Block.GRASS, Block.SAND, Block.STONE]), group: Object.freeze([1, 3]),
     hostile: false, sight: 0, chaseSpeed: 0, attack: 0,
   }),
-  /** A gaunt, long-armed shade with pale eyes that stalks the dark and fades in daylight. */
+  /** A gaunt, long-armed shade with pale eyes that stalks the dark and fades in daylight. Defeated, it leaves the
+   * shards of light it carried. */
   gloamer: Object.freeze({
-    kind: 'gloamer', name: 'Gloamer', radius: 0.3, height: 1.75, health: 12, speed: 1, fleeSpeed: 0, drop: null,
+    kind: 'gloamer', name: 'Gloamer', radius: 0.3, height: 1.75, health: 12, speed: 1, fleeSpeed: 0,
+    drop: Object.freeze({ id: Item.GLOAM_SHARD, min: 1, max: 2 }),
     biomes: Object.freeze(/** @type {string[]} */ ([])), ground: Object.freeze(/** @type {number[]} */ ([])),
     group: Object.freeze([1, 1]),
     hostile: true, sight: 16, chaseSpeed: 2.6, attack: 3,
@@ -53,8 +56,10 @@ const STEP_JUMP = 7;
 const TURN_RATE = 5;
 const HURT_TIME = 0.35;
 const FLEE_TIME = 4;
-/** Creatures turn back rather than step off a drop deeper than this. */
-const SAFE_DROP = 3;
+/** Route cells a chaser looks ahead to cut corners. */
+const LOOK_AHEAD = 6;
+/** Creatures turn back rather than step off a drop deeper than this, the same drop routes may take. */
+const SAFE_DROP = MAX_DROP;
 
 /** @param {number} angle */
 function wrap(angle) {
@@ -89,6 +94,15 @@ export class Creature {
   cooldown = 0;
   /** Seconds a hostile creature has been fading in daylight, or 0. */
   fading = 0;
+  /** A chasing creature's route: cell centers to walk through, the next one to reach, and the goal it was planned
+   * for. Null until planned, and dropped when the chase ends. */
+  /** @type {Vec3[]|null} */
+  route = null;
+  waypoint = 0;
+  /** @type {Vec3|null} */
+  routeGoal = null;
+  /** Seconds until the route is planned again. */
+  replan = 0;
 
   /** @param {number} id @param {Species} kind @param {Vec3} feet @param {number} yaw */
   constructor(id, kind, feet, yaw) {
@@ -110,9 +124,15 @@ export class Creature {
     this.cooldown = Math.max(0, this.cooldown - dt);
     this.timer -= dt;
     const chasing = this.target !== null;
+    /** @type {Vec3|null} */
+    let aim = null;
     if (this.target) {
-      this.walking = Math.hypot(this.target[0] - this.feet[0], this.target[2] - this.feet[2]) > this.species.radius + PLAYER_RADIUS;
-      this.heading = Math.atan2(this.target[0] - this.feet[0], -(this.target[2] - this.feet[2]));
+      aim = this.#lookAhead(world) ?? this.target;
+      const close = Math.hypot(this.target[0] - this.feet[0], this.target[2] - this.feet[2]) <= this.species.radius + PLAYER_RADIUS;
+      // With a route that ends short of the player, stop at its end rather than press into a wall.
+      const stuck = this.route !== null && aim === this.target && !this.#routeReaches(this.target);
+      this.walking = !close && !stuck;
+      this.heading = Math.atan2(aim[0] - this.feet[0], -(aim[2] - this.feet[2]));
     } else if (this.flee > 0) {
       this.flee -= dt;
       this.walking = true;
@@ -133,7 +153,9 @@ export class Creature {
     const fade = Math.max(0, 1 - 6 * dt);
     this.knock[0] *= fade;
     this.knock[1] *= fade;
-    if (this.walking && this.flee <= 0 && this.grounded && !water && this.#dropAhead(world)) {
+    // A route may lead down a safe drop, so a chaser following one steps off when its next cell is lower.
+    const descending = aim !== null && aim !== this.target && aim[1] < this.feet[1] - 0.5;
+    if (this.walking && this.flee <= 0 && this.grounded && !water && !descending && this.#dropAhead(world)) {
       // Turn around at a ledge, then keep walking away from it. A chaser waits at the edge instead.
       if (!chasing) {
         this.heading = wrap(this.yaw + Math.PI);
@@ -156,6 +178,70 @@ export class Creature {
     const moved = moveAxis(world, this.feet, 1, this.velocityY * dt, this.body);
     this.grounded = !moved && this.velocityY < 0;
     if (!moved) this.velocityY = 0;
+  }
+
+  /** Set a route to follow, from a search toward `goal`. @param {Vec3[]|null} points @param {Vec3} goal */
+  follow(points, goal) {
+    this.route = points;
+    this.waypoint = 0;
+    this.routeGoal = [goal[0], goal[1], goal[2]];
+  }
+
+  /** Drop the route, when the chase ends. */
+  forget() {
+    this.route = null;
+    this.routeGoal = null;
+    this.waypoint = 0;
+    this.replan = 0;
+  }
+
+  /** The next route cell to walk to, skipping those already reached, or null when the route is done or absent. */
+  #nextWaypoint() {
+    const route = this.route;
+    if (!route) return null;
+    while (this.waypoint < route.length) {
+      const [x, y, z] = route[this.waypoint];
+      if (Math.hypot(x - this.feet[0], z - this.feet[2]) > 0.3 || Math.abs(y - this.feet[1]) > 1.2) return route[this.waypoint];
+      this.waypoint++;
+    }
+    return null;
+  }
+
+  /** The farthest of the next few route cells the creature can walk to in a straight line on its level, so it cuts
+   * corners instead of stepping from cell center to cell center. @param {World} world */
+  #lookAhead(world) {
+    const next = this.#nextWaypoint();
+    const route = this.route;
+    if (!next || !route) return next;
+    const level = Math.floor(this.feet[1] + 0.01);
+    let aim = next;
+    for (let ahead = this.waypoint + 1; ahead < Math.min(route.length, this.waypoint + LOOK_AHEAD); ahead++) {
+      const point = route[ahead];
+      if (point[1] !== level || !this.#straight(world, point, level)) break;
+      aim = point;
+    }
+    return aim;
+  }
+
+  /** Whether every cell on the line from the feet to a point is one the body can stand in at a level.
+   * @param {World} world @param {Vec3} point @param {number} level */
+  #straight(world, [x, , z], level) {
+    const dx = x - this.feet[0];
+    const dz = z - this.feet[2];
+    const samples = Math.ceil(Math.hypot(dx, dz) / 0.4);
+    const cells = Math.ceil(this.species.height);
+    for (let sample = 1; sample <= samples; sample++) {
+      const t = sample / samples;
+      if (!standable(world, Math.floor(this.feet[0] + dx * t), level, Math.floor(this.feet[2] + dz * t), cells)) return false;
+    }
+    return true;
+  }
+
+  /** Whether the route ends in the player's cell or next to it. An empty route ends where the creature stands.
+   * @param {Vec3} target */
+  #routeReaches(target) {
+    const end = this.route?.at(-1) ?? this.feet;
+    return Math.max(Math.abs(end[0] - target[0]), Math.abs(end[2] - target[2])) < 1.6 && Math.abs(end[1] - target[1]) < 1.5;
   }
 
   /** Whether the ground ahead falls away more than a safe drop. @param {World} world */
@@ -223,15 +309,43 @@ export class Fauna {
       this.trySpawnHostile(world, center, daylight);
     }
     let damage = 0;
+    let routes = this.settings.routesPerUpdate;
     this.#accumulator = Math.min(this.#accumulator + dt, 0.25);
     while (this.#accumulator >= CREATURE_STEP) {
       for (const creature of this.creatures) {
-        if (creature.species.hostile) damage += this.#hunt(world, creature, center, daylight);
+        if (creature.species.hostile) {
+          damage += this.#hunt(world, creature, center, daylight);
+          if (!creature.target) {
+            if (creature.route) creature.forget();
+          } else if ((creature.replan -= CREATURE_STEP) <= 0 || this.#goalMoved(creature, creature.target)) {
+            // Searches are limited per update. A creature that misses out keeps its route and tries next time.
+            if (routes > 0) {
+              routes--;
+              this.plan(world, creature, creature.target);
+            }
+          }
+        }
         creature.step(world, this.random, CREATURE_STEP);
       }
       this.#accumulator -= CREATURE_STEP;
     }
     return damage;
+  }
+
+  /** Plan a creature's route toward a point, bounded by the route settings. A creature with no route that brings it
+   * closer is given an empty one, so it waits instead of walking into a wall.
+   * @param {World} world @param {Creature} creature @param {Vec3} goal */
+  plan(world, creature, goal) {
+    const route = findRoute(world, creature.feet, goal, creature.species.height, { nodes: this.settings.routeNodes, near: 1 });
+    creature.follow(route ? route.points : [], goal);
+    creature.replan = this.settings.repathInterval;
+    return route;
+  }
+
+  /** Whether the player moved far enough from a route's goal to plan again. @param {Creature} creature @param {Vec3} goal */
+  #goalMoved(creature, goal) {
+    const planned = creature.routeGoal;
+    return !planned || Math.hypot(goal[0] - planned[0], goal[1] - planned[1], goal[2] - planned[2]) > this.settings.repathDistance;
   }
 
   /** Aim a hostile creature at the player, strike when in reach, and fade in daylight. Returns damage dealt.
