@@ -122,7 +122,8 @@ export function runApp(startSession) {
       console.error(error);
       canvas.hidden = true;
       worldLabel.hidden = true;
-      throw new Error('The world could not start. Check that WebGL is available and try again.');
+      const detail = error instanceof Error && error.message ? ' Reason: ' + error.message : '';
+      throw new Error('The world could not start.' + detail);
     }
   }
 

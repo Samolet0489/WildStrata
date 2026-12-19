@@ -99,11 +99,41 @@ function buildOutline() {
   return new Float32Array(vertices);
 }
 
+/**
+ * Requests a WebGL 1 context, retrying without antialiasing and under the legacy name, which some
+ * Firefox drivers accept when the first request is refused. Reports the browser's own reason.
+ * @param {HTMLCanvasElement} canvas
+ * @returns {WebGLRenderingContext}
+ */
+function createContext(canvas) {
+  const reasons = new Set();
+  /** @param {Event} event */
+  const record = event => {
+    const message = /** @type {WebGLContextEvent} */ (event).statusMessage;
+    if (message) reasons.add(message);
+  };
+  canvas.addEventListener('webglcontextcreationerror', record);
+  try {
+    const attempts = /** @type {const} */ ([
+      ['webgl', { alpha: true, antialias: true }],
+      ['webgl', { alpha: true, antialias: false }],
+      ['experimental-webgl', { alpha: true, antialias: false }],
+    ]);
+    for (const [name, options] of attempts) {
+      const gl = /** @type {WebGLRenderingContext|null} */ (canvas.getContext(name, options));
+      if (gl) return gl;
+    }
+  } finally {
+    canvas.removeEventListener('webglcontextcreationerror', record);
+  }
+  const detail = [...reasons].join(' ');
+  throw new Error('WebGL is unavailable.' + (detail ? ' Browser reports: ' + detail : ''));
+}
+
 export class Renderer {
   /** @param {HTMLCanvasElement} canvas */
   constructor(canvas) {
-    const gl = canvas.getContext('webgl', { alpha: true, antialias: true });
-    if (!gl) throw new Error('WebGL is unavailable.');
+    const gl = createContext(canvas);
     this.gl = gl;
     this.canvas = canvas;
     const program = gl.createProgram();
