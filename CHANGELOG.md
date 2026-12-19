@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Milestone 6A
+
+- Added terrain v2 for new worlds: winding tunnels and caverns below the same surface, with occasional dry entrances on hills and mountains. Caves keep a floor over bedrock and never open into the sea.
+- Added ore veins. Coal seams are common and shallow, copper is rarer and deeper, and both show on cave walls. Mining a coal seam with any pick gives coal, which burns as fuel and makes four torches with a handle.
+- Moved saves to format version 8, which records each world's terrain version. Version 1–7 worlds, including every 0.2.0 world, keep terrain v1 and generate exactly as before. F3 shows the terrain version.
+
 ## 0.2.0
 
 WildStrata 0.2.0 adds Survival play to the 0.1.0 sandbox: mining, crafting, tools, food and hunger, creatures, a furnace, dropped items, light and torches, copper armor and the gloamer. Worlds from 0.1.0 open as Creative worlds and are saved in the new format, which 0.1.0 cannot open.

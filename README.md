@@ -2,7 +2,7 @@
 
 **Explore. Shape. Create.**
 
-WildStrata is an independent first-person voxel sandbox for Windows. Explore seed-generated plains, forests, mountains, deserts, and coastlines. In Survival, mine the land for materials, craft a workbench, picks and a furnace, hunt and cook food among the mossbacks and pebblefowl, light the dark with torches, put on copper armor against the gloamers that stalk the night, and stay clear of long falls and deep water. In Creative, build or excavate with an unlimited supply of materials. Worlds, player progress, and settings are saved locally.
+WildStrata is an independent first-person voxel sandbox for Windows. Explore seed-generated plains, forests, mountains, deserts, and coastlines, and the caves beneath them. In Survival, mine the land for materials and the caves for coal and copper, craft a workbench, picks and a furnace, hunt and cook food among the mossbacks and pebblefowl, light the dark with torches, put on copper armor against the gloamers that stalk the night, and stay clear of long falls and deep water. In Creative, build or excavate with an unlimited supply of materials. Worlds, player progress, and settings are saved locally.
 
 ![The view from a rocky ridge over a forest and coastline in WildStrata](docs/screenshots/ridge.png)
 
@@ -55,7 +55,7 @@ Survival players start with an empty 36-slot inventory: a nine-slot hotbar and a
 
 Press Q to throw one of the held item ahead, or Ctrl+Q to throw the whole stack. Dropped items fall, rest on the ground as small spinning blocks or icons, and float up in water. Walk over an item to pick it up: one you threw can be picked up after a second and a half, and one that spilled after half a second. Matching items lying together combine. An item disappears after five minutes on loaded terrain, and an item in an unloaded chunk waits there unchanged. A world keeps up to 512 dropped items, and the oldest goes first. Creative players cannot drop items.
 
-Stone, cobblestone, bricks and copper need a pick. By hand they take five times longer and drop nothing. Any pick collects stone, cobblestone and bricks. Copper needs a stone or copper pick. The pick in the selected hotbar slot speeds up these blocks: a timber pick halves their time, a stone pick cuts it to a third, and a copper pick to under a quarter. Each of these blocks uses up one of the pick's uses: 48 for timber, 120 for stone and 260 for copper. A bar under the slot shows what is left, and the pick disappears when it wears out. Other blocks break at the same speed with or without a pick and do not wear it.
+Stone, cobblestone, bricks, coal seams and copper need a pick. By hand they take five times longer and drop nothing. Any pick collects stone, cobblestone, bricks and coal. Copper needs a stone or copper pick. The pick in the selected hotbar slot speeds up these blocks: a timber pick halves their time, a stone pick cuts it to a third, and a copper pick to under a quarter. Each of these blocks uses up one of the pick's uses: 48 for timber, 120 for stone and 260 for copper. A bar under the slot shows what is left, and the pick disappears when it wears out. Other blocks break at the same speed with or without a pick and do not wear it.
 
 ### Crafting
 
@@ -71,6 +71,7 @@ The inventory screen lists every recipe, what it uses, and whether it is ready. 
 | Copper pick | 3 copper and 2 handles | Workbench |
 | Furnace | 8 cobblestone | Workbench |
 | Torch × 4 | 1 handle and 1 charcoal | Anywhere |
+| Torch × 4 | 1 handle and 1 coal | Anywhere |
 | Copper helm | 3 copper | Workbench |
 | Copper mail | 5 copper | Workbench |
 | Copper boots | 2 copper | Workbench |
@@ -81,7 +82,7 @@ Place a workbench, then use it with the place control to open the workbench scre
 
 Place a furnace and use it with the place control. The furnace screen has a slot for something to cook or smelt, a fuel slot beneath it, and a result slot. Select an inventory stack, then a furnace slot, to put it in. Select a furnace slot, then an inventory slot, to take it out. Selecting the result collects it wherever it fits. The flame shows the fuel left in the burning item, and the arrow shows progress.
 
-Each item takes 8 seconds. A log or workbench burns for three items, charcoal for two, a plank for one, and a handle for a quarter of one. A furnace lights a new fuel item only when it has something to cook and room for the result, and progress cools back while it has no fuel. Furnaces keep working while the world is open, even far away and with their screen closed. They pause with the game. Breaking a furnace needs a pick, and its contents go back into the inventory. What does not fit falls to the ground.
+Each item takes 8 seconds. A log or workbench burns for three items, coal or charcoal for two, a plank for one, and a handle for a quarter of one. A furnace lights a new fuel item only when it has something to cook and room for the result, and progress cools back while it has no fuel. Furnaces keep working while the world is open, even far away and with their screen closed. They pause with the game. Breaking a furnace needs a pick, and its contents go back into the inventory. What does not fit falls to the ground.
 
 | Put in | Comes out |
 | --- | --- |
@@ -97,6 +98,14 @@ Each item takes 8 seconds. A log or workbench burns for three items, charcoal fo
 Every block face is lit by the cell in front of it. Sky light is full in open air under the sky and fades by one level for each block it spreads into covered space, so tunnels and overhangs grow dark within a few blocks of their mouth. Night dims sky light. Torches give light of their own, level 14, which fades by one level a block, passes through air, water, glass and leaves, and is stopped by solid blocks. Torchlight is warm and does not change with the time of day. Creatures and dropped items take the light of the cell they stand in.
 
 A torch stands on top of a solid, opaque block and breaks at once. If the block under it is removed, the torch drops. Press F3 to see the sky and block light where you stand.
+
+### Caves and ore
+
+New worlds use terrain v2. Below the same surface as before, winding tunnels at least three blocks tall run from just above the bedrock floor to a few blocks under the ground, and larger caverns open mostly between heights 14 and 44. Caves keep a solid floor over bedrock, never open into the sea, and reach the surface through occasional dry entrances on hills and mountains, where trees never stand over the opening. Caves are dark away from their entrances, so gloamers appear there by day as well as at night.
+
+Ore forms in veins that replace stone at least four blocks under the surface. Coal seams are common from height 10 up into the hills, and mining one with any pick gives coal, which burns like charcoal and makes torches. Copper is rarer and lies deeper, mostly below height 50. Caves cut through veins, so look for ore on cave walls.
+
+Worlds created before terrain v2, including every world from WildStrata 0.2.0, keep generating exactly the terrain they had: no caves, and copper in small clusters under the surface. F3 shows a world's terrain version.
 
 ### Armor
 
@@ -137,11 +146,11 @@ Electron resolves the data directory with `app.getPath('userData')`, typically `
 | Path inside user data | Contents |
 | --- | --- |
 | `settings.json` | Graphics, controls, audio, fullscreen and autosave interval |
-| `worlds/<uuid>/world.json` | World metadata, game mode, terrain v1 configuration, clock, player position, inventory and tool wear, health, air and food, sparse edits, the contents and progress of each furnace, and dropped items |
+| `worlds/<uuid>/world.json` | World metadata, game mode, terrain version and configuration, clock, player position, inventory and tool wear, health, air and food, sparse edits, the contents and progress of each furnace, and dropped items |
 | `worlds/<uuid>/world.bak.json` | Previous complete, validated snapshot |
 | `deleted-worlds/` | Worlds removed from the in-game list |
 
-Autosave defaults to 60 seconds and can be changed in **Settings**. Use **Save World**, **Save and Quit to Main Menu**, or **Quit Game** from pause. Closing the desktop window also requests a save before exit. A failed write leaves the game open with the in-memory changes available for a retry. If the primary snapshot is damaged and its backup validates, the game opens the backup and displays a recovery notice. Saves use format version 7, which adds worn armor, torches and charcoal. Version 6 worlds open with no armor, version 5 worlds with no dropped items, version 4 worlds with no furnaces, version 3 worlds with a full food meter, and version 2 worlds unchanged. Version 1 worlds from WildStrata 0.1.0 open as Creative worlds with their hotbar materials and edits. All are written as version 7 on the next save, so older versions of the game cannot open them afterwards. Saves from unsupported versions display an incompatibility error.
+Autosave defaults to 60 seconds and can be changed in **Settings**. Use **Save World**, **Save and Quit to Main Menu**, or **Quit Game** from pause. Closing the desktop window also requests a save before exit. A failed write leaves the game open with the in-memory changes available for a retry. If the primary snapshot is damaged and its backup validates, the game opens the backup and displays a recovery notice. Saves use format version 8, which records each world's terrain version and adds coal seams and coal. Version 1–7 worlds keep terrain v1. Version 6 worlds open with no armor, version 5 worlds with no dropped items, version 4 worlds with no furnaces, version 3 worlds with a full food meter, and version 2 and 7 worlds unchanged. Version 1 worlds from WildStrata 0.1.0 open as Creative worlds with their hotbar materials and edits. All are written as version 8 on the next save, so older versions of the game cannot open them afterwards. Saves from unsupported versions display an incompatibility error.
 
 To recover a deleted desktop world manually, close the game, then move its directory from `deleted-worlds/` to `worlds/` using the original 36-character UUID as the directory name. Keep separate copies of important worlds before changing save files. The browser preview stores its own worlds in browser storage.
 
@@ -177,7 +186,7 @@ pnpm exec electron-builder --win msi portable --x64 --publish never --config ele
 ## Architecture
 
 - The existing TypeScript-checked JavaScript engine uses a custom WebGL renderer. Terrain, player physics, picking, and CPU meshing run without the DOM. Vite builds the HTML/CSS client, Vitest runs the engine and storage tests, and Electron Builder packages the desktop application.
-- Terrain v1 combines seeded noise for landforms and biomes with absolute-coordinate tree roots. Chunks contain 16 × 128 × 16 voxels and are generated nearest first. The engine defaults to one generation and two mesh updates per frame. Collision keeps unavailable terrain closed.
+- Terrain v1 combines seeded noise for landforms and biomes with absolute-coordinate tree roots. Terrain v2, in `src/terrain.js` beside v1, keeps that surface and adds caves and ore veins. Cave fields are 3D value noise sampled on a lattice every four blocks at absolute coordinates and interpolated per column, so every chunk agrees at its seams. Ore veins start in 8 × 8 × 8 regions and walk from a hashed start, and each chunk stamps every vein that can reach it, so results do not depend on load order. A world's terrain version is saved with it and never changes. Chunks contain 16 × 128 × 16 voxels and are generated nearest first. The engine defaults to one generation and two mesh updates per frame. Collision keeps unavailable terrain closed.
 - GPU buffers stay in the renderer and are released on eviction or when leaving a world. Face neighbors are invalidated on seam edits, arrival, and eviction. The client owns keyboard and pointer handling and disposes of session listeners and the animation loop on return to the menu.
 - The sandboxed renderer can access only the preload's world, settings, and window operations. The Electron main process validates both IPC origin and data. Packaged assets load from a private application protocol with a restrictive content policy. The main process serializes file operations, flushes each temporary snapshot, and atomically replaces the primary file.
 - Inventory, mining progress, drops, health and air live in DOM-free modules (`src/inventory.js` and `src/survival.js`) and advance with the 120 Hz physics step. Items that are not blocks, such as picks and handles, are defined in `src/items.js` with IDs from 256, so they never collide with block IDs. Recipes are data in `src/recipes.js`. The client only maps input and draws the HUD. The renderer draws the crack overlay from atlas tiles on the targeted block.
@@ -195,9 +204,10 @@ See the [roadmap](ROADMAP.md) for acceptance results and the [Milestone 5A regre
 4. In a Survival world, press F3 and watch the creature count rise to ten, and the nearest creature's position. Walk to a mossback and strike it with a pick: check the red flash, the knock-back, the flight, the wear, and the raw haunch. Sprint and jump until the food meter drops, then eat. Mine leaves until wild berries appear. Craft and place a furnace, smelt dirt with a log, close the screen, and check the bricks keep coming. Save and reload mid-burn, then break the furnace with a pick and check its contents return. Open a Creative world and check that the vitals are hidden and creatures still spawn.
 5. In a Survival world, compare walking, holding Ctrl, a double tap of W, and holding Shift over open ground. Crouch toward a drop and check you stop at the edge. Press E twice to open and close the inventory. Drop one item with Q and a stack with Ctrl+Q, back away, walk over them, and save and reload with an item on the ground.
 6. In a Survival world at night, press F3 and watch gloamers spawn and the sky light value. Craft torches from charcoal, place one, and check the warm light and the block light value. Put on copper armor, let a gloamer strike, and check the armor meter, the smaller damage and the wear. Strike a gloamer until it is defeated, and wait for dawn to see the rest fade.
-7. Place and remove blocks around a chunk seam. Travel beyond the unload radius, return, and verify the edits. Save, close, and reload to check the terrain, time, player position and hotbar.
-8. Create a second world with a different seed. Return to the first and verify their edits stay separate. Change a setting, restart, and check that it persists.
-9. Verify Escape, focus loss, resume, window resizing, fullscreen, and save-before-close. Check that confirming deletion moves the selected world's files and canceling leaves it available.
+7. Create a world with seed 0 and walk to the cave entrance near X −12, Z 14, or the chasm near X −40, Z −40. Follow a tunnel underground, place a torch, find a coal seam on a wall and mine it with a pick, then burn the coal or make torches from it. Open a world saved by 0.2.0 and check that F3 shows terrain v1 and no caves appear.
+8. Place and remove blocks around a chunk seam. Travel beyond the unload radius, return, and verify the edits. Save, close, and reload to check the terrain, time, player position and hotbar.
+9. Create a second world with a different seed. Return to the first and verify their edits stay separate. Change a setting, restart, and check that it persists.
+10. Verify Escape, focus loss, resume, window resizing, fullscreen, and save-before-close. Check that confirming deletion moves the selected world's files and canceling leaves it available.
 
 Known limits include chunk-level transparency sorting where glass and water overlap, small dark triangles that can appear on some sand surfaces, a cap of one million sparse edits per world and 64 MiB per save file, and one retained previous save per world. The browser preview uses browser storage and its quota. Performance depends on GPU, display refresh, draw distance and resolution scaling.
 

@@ -249,8 +249,8 @@ describe('save format 5', () => {
       feet: [0, 70, 0], yaw: 0, pitch: 0, index: 0, health: 20, air: 10, food: 20, exhaustion: 0,
       slots: [[Item.RAW_HAUNCH, 2], ...Array(INVENTORY_SIZE - 1).fill(null)],
     };
-    const version4 = { ...snapshot(), formatVersion: 4, edits: [], furnaces: undefined, drops: undefined, player };
-    expect(validateSnapshot(version4, ID)).toMatchObject({ formatVersion: 7, furnaces: [], drops: [] });
+    const version4 = { ...snapshot(), formatVersion: 4, terrainVersion: 1, edits: [], furnaces: undefined, drops: undefined, player };
+    expect(validateSnapshot(version4, ID)).toMatchObject({ formatVersion: 8, furnaces: [], drops: [] });
     expect(() => validateSnapshot({ ...version4, furnaces: [] }, ID)).toThrow('furnaces');
     expect(() => validateSnapshot({ ...version4, edits }, ID)).toThrow('material edit');
     for (const id of [Item.ROAST_HAUNCH, Block.FURNACE]) {

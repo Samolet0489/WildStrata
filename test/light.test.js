@@ -336,8 +336,8 @@ describe('save format 7', () => {
       [null, null], [[Item.COPPER_BOOTS, 1, 0], null, null], [[Item.COPPER_HELM, 1, 90], null, null], [[Block.DIRT, 1], null, null],
     ]) expect(() => validateSnapshot({ ...save, player: { ...player, armor: bad } }, ID)).toThrow('player state');
     expect(() => validateSnapshot({ ...save, player: { ...player, armor: undefined } }, ID)).toThrow('player state');
-    const version6 = { ...snapshot(), formatVersion: 6, player };
-    expect(validateSnapshot(version6, ID)).toMatchObject({ formatVersion: 7, player: { armor: [null, null, null] } });
+    const version6 = { ...snapshot(), formatVersion: 6, terrainVersion: 1, player };
+    expect(validateSnapshot(version6, ID)).toMatchObject({ formatVersion: 8, player: { armor: [null, null, null] } });
     expect(() => validateSnapshot({ ...version6, player: { ...player, armor: [null, null, null] } }, ID)).toThrow('player state');
     expect(() => validateSnapshot({ ...version6, player: { ...player, slots: slots([Item.CHARCOAL, 1]) } }, ID)).toThrow('player state');
     expect(() => validateSnapshot({ ...version6, player: { ...player, slots: slots([Block.TORCH, 1]) } }, ID)).toThrow('player state');

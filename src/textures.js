@@ -269,6 +269,21 @@ patterns.charcoal = (x, y) => {
   return n > 86 ? [92, 86, 82] : (x + y * 2) % 7 === 0 ? [22, 20, 20] : [52, 48, 46];
 };
 
+/** Coal seam: stone with dark, glossy lumps of coal. */
+patterns.coalSeam = (x, y) => {
+  const lump = grain(x >> 2, y >> 2) % 3 === 0 && Math.hypot((x % 4) - 1.5, (y % 4) - 1.5) < 1.9;
+  if (!lump) return patterns.stone(x, y);
+  return grain(x, y) > 84 ? [96, 96, 104] : [34, 33, 36];
+};
+/** Coal: a dark, angular lump with a cool sheen, set apart from the warmer charcoal. */
+patterns.coal = (x, y) => {
+  const edge = Math.abs(x - 7.5) + Math.abs(y - 8) * 1.15;
+  if (edge > 7) return [0, 0, 0, 0];
+  if (edge > 5.9) return [18, 18, 22];
+  if (x + y < 11 && grain(x, y) > 40) return [112, 116, 128];
+  return grain(x, y) > 82 ? [70, 72, 80] : [38, 38, 44];
+};
+
 /** Copper armor icons share a metal ramp with a bright upper edge. @param {(x:number, y:number) => boolean} inside */
 function copperIcon(inside) {
   /** @param {number} x @param {number} y @returns {Pixel} */
