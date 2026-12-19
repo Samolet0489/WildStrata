@@ -311,3 +311,20 @@ Not verified: installing the MSI, a clean Windows machine, Smart App Control on,
 ### Next milestone proposal
 
 Proposed after the 0.2.0 release review. Candidates are terrain v2 with caves and ore veins, which would give light, torches and gloamers a natural place underground and must keep v1 worlds unchanged; wall torches and smoother light; and gloamer pathfinding with a reward for defeating one.
+
+## Iteration 6 · Underground
+
+Iteration 6 builds out the world below the surface so the light, torches, armor and gloamer from Iteration 5 have a place to matter. Planned order: 6A terrain v2 with caves and ore veins, 6B gloamer pathfinding and a reward for defeating one, and 6C wall torches and smoother light.
+
+### Milestone 6A · Terrain v2: caves and ore veins
+
+Started from the v0.2.0 release commit `fa1a44f` on `feature/terrain-v2`. Before work began, the 132 tests, both type checks and the production build passed on `main`.
+
+| Acceptance criterion | Result |
+| --- | --- |
+| New worlds use terrain v2. Worlds made with terrain v1 keep generating byte-identical chunks and spawns, checked against fingerprints recorded before the change, and stay on v1 when saved. | Pending |
+| Caves: winding tunnels and larger caverns are carved from absolute coordinates, independent of chunk load order. They keep the bedrock floor, never open into the sea or a lake, and reach the surface only through occasional dry entrances. Trees and the spawn never stand over carved ground. | Pending |
+| Ore veins: copper and a new coal seam form clusters that replace only stone, with coal more common and shallower than copper. Mining coal gives coal, which burns as fuel and makes torches. New block and item IDs are appended, and existing IDs are unchanged. | Pending |
+| Saves move to format version 8 with the terrain version recorded per world. Version 1–7 worlds open as terrain v1 and keep their edits, furnaces and drops. | Pending |
+| Chunk work stays bounded: generation and meshing time per frame and the heap are measured at radius 4 and 8 against the 5H figures. Gloamers appear in dark caves under the existing spawn rules. | Pending |
+| README, roadmap and changelog describe the milestone. Tests, type checking, and production and desktop builds pass. | Pending |
