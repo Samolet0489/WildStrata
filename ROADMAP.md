@@ -311,3 +311,39 @@ Not verified: installing the MSI, a clean Windows machine, Smart App Control on,
 ### Next milestone proposal
 
 Proposed after the 0.2.0 release review. Candidates are terrain v2 with caves and ore veins, which would give light, torches and gloamers a natural place underground and must keep v1 worlds unchanged; wall torches and smoother light; and gloamer pathfinding with a reward for defeating one.
+
+## Iteration 6 · Underground
+
+Iteration 6 builds out the world below the surface so the light, torches, armor and gloamer from Iteration 5 have a place to matter. Planned order: 6A terrain v2 with caves and ore veins, 6B gloamer pathfinding and a reward for defeating one, and 6C wall torches and smoother light.
+
+### Milestone 6A · Terrain v2: caves and ore veins
+
+Implemented on `feature/terrain-v2`, started from the v0.2.0 release commit `fa1a44f`. Before work began, the 132 tests, both type checks and the production build passed on `main`. Block IDs 0–16 and item IDs 256–268 are unchanged.
+
+| Acceptance criterion | Result |
+| --- | --- |
+| New worlds use terrain v2. Worlds made with terrain v1 keep generating byte-identical chunks and spawns, checked against fingerprints recorded before the change, and stay on v1 when saved. | Pass. Four chunks and the spawn for each of seeds 6138, 0, −2147483648 and 2147483647 were fingerprinted from the 0.2.0 generator before any change, and a test checks them on every run. `Terrain` takes the version beside its settings and defaults to v1. Version 1–7 saves read as terrain v1 and are written back with `terrainVersion: 1`. |
+| Caves: winding tunnels and larger caverns are carved from absolute coordinates, independent of chunk load order. They keep the bedrock floor, never open into the sea or a lake, and reach the surface only through occasional dry entrances. Trees and the spawn never stand over carved ground. | Pass. Tunnels follow where two 3D noise fields cross their middle, and caverns where a third is high, both sampled on a 4-block lattice at absolute coordinates. Each tunnel cell opens two cells above it, so passages are at least three blocks tall. Caves stay above height 4 and at least five cells under the lowest neighboring surface, except at entrance zones above sea level. Tests check that single-cell queries match generated chunks, that layers 0–3 stay solid, that no cave cell touches water, that over 90% of cave floors have three cells of headroom, and that trunks and the spawn stand on solid ground. About 6% of underground cells open at seeds 0 and −2147483648, and 10% around the 6138 spawn, which sits over a cavern band. |
+| Ore veins: copper and a new coal seam form clusters that replace only stone, with coal more common and shallower than copper. Mining coal gives coal, which burns as fuel and makes torches. New block and item IDs are appended, and existing IDs are unchanged. | Pass. The coal seam is block 17 and coal is item 269. Veins start in 8-block regions by depth and walk up to 15 steps, and each chunk stamps every vein within reach. Over 12 × 12 chunks at seed 0, chunks held about 74 coal and 39 copper, against 56 copper in v1. Coal burns for two items, like charcoal, and a handle and a coal make four torches. In the preview, a coal seam on a cave wall rendered with its texture. |
+| Saves move to format version 8 with the terrain version recorded per world. Version 1–7 worlds open as terrain v1 and keep their edits, furnaces and drops. | Pass. Version 7 saves reject coal and coal seams and any terrain version but 1, and unknown terrain versions report an incompatible world. The existing upgrade tests now expect version 8. In the preview, a new world saved as format 8 with terrain v2, and two placed torches came back as sparse edits after save and reload. |
+| Chunk work stays bounded: generation and meshing time per frame and the heap are measured at radius 4 and 8 against the 5H figures. Gloamers appear in dark caves under the existing spawn rules. | Pass, with a higher cost. See below. In the preview at noon in a tunnel at height 12, sky light read 0 and two gloamers spawned within a minute. |
+| README, roadmap and changelog describe the milestone. Tests, type checking, and production and desktop builds pass. | Pass. 143 tests, both type checks, the Vite build and the Electron main and preload compile pass. |
+
+### Performance with caves
+
+The CPU benchmark from 5A was rebuilt in Node.js 26 with seed 6138: 36 chunk centers out and back through negative coordinates, 24 frames per center, one generation and two mesh builds per frame, with no WebGL. Both terrain versions ran in the same harness.
+
+| Radius | Terrain | Frames with chunk work | CPU median / p95 / max | Peak chunks | Peak mesh data |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 4 | v1 | 1,689 | 3.56 / 5.68 / 32.02 ms | 98 | 11.04 MB |
+| 4 | v2 | 1,689 | 5.51 / 8.21 / 44.50 ms | 98 | 20.94 MB |
+| 8 | v1 | 1,728 | 3.53 / 5.08 / 29.83 ms | 313 | 23.22 MB |
+| 8 | v2 | 1,728 | 5.53 / 7.84 / 44.14 ms | 313 | 48.63 MB |
+
+Generating a v2 chunk takes about 1.0–1.7 ms warm against 0.2 ms for v1, and cave walls roughly double the mesh data, because faces underground are drawn without occlusion culling. In the Edge-based preview, a seed 0 world held 60 FPS at radius 4 and 8, with 17.0–18.1 ms slowest frames in short samples. At radius 8 all 289 chunks loaded within about ten seconds, and the JavaScript heap read 41.7 MB, against 31–39 MB at radius 8 in 5H.
+
+### Verification notes
+
+The preview checks moved the player by editing the world in browser storage, and pointed the view by dragging, since tapped arrow keys did not turn it. The browser tool cannot hold a mouse button, so coal was not mined in play. Its drop, fuel and recipe are covered by tests. Another preview server and a Survival world already in browser storage belonged to a separate session and were left alone. The shared settings were returned to radius 4 with F3 off.
+
+Not verified: the packaged desktop game and the launcher with terrain v2, opening a 0.2.0 world in play, mining coal and burning it in play, and fighting a gloamer in a cave. Mesh data and draw counts underground are the main cost of caves. Culling enclosed cave faces is a candidate for later work.

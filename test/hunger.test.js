@@ -186,7 +186,7 @@ describe('save formats 4 and 5', () => {
   });
 
   it('rejects food in version 3 files and hunger in older players', () => {
-    const version3 = { ...snapshot(), formatVersion: 3, furnaces: undefined, drops: undefined };
+    const version3 = { ...snapshot(), formatVersion: 3, terrainVersion: 1, furnaces: undefined, drops: undefined };
     const { armor, ...older } = player;
     expect(() => validateSnapshot({ ...version3, player: { ...older, slots: slots([Item.BERRIES, 1]) } }, ID))
       .toThrow('player state');

@@ -216,7 +216,7 @@ describe('save format 6', () => {
     for (const value of invalid) expect(() => validateSnapshot({ ...snapshot(), drops: [value] }, ID)).toThrow('dropped item');
     expect(() => validateSnapshot({ ...snapshot(), drops: undefined }, ID)).toThrow('dropped items');
     expect(() => validateSnapshot({ ...snapshot(), drops: Array(MAX_DROPS + 1).fill(record) }, ID)).toThrow('dropped items');
-    expect(() => validateSnapshot({ ...snapshot(), formatVersion: 5, drops: [record] }, ID)).toThrow('dropped items');
-    expect(validateSnapshot({ ...snapshot(), formatVersion: 5, drops: undefined }, ID)).toMatchObject({ formatVersion: 7, drops: [] });
+    expect(() => validateSnapshot({ ...snapshot(), formatVersion: 5, terrainVersion: 1, drops: [record] }, ID)).toThrow('dropped items');
+    expect(validateSnapshot({ ...snapshot(), formatVersion: 5, terrainVersion: 1, drops: undefined }, ID)).toMatchObject({ formatVersion: 8, drops: [] });
   });
 });

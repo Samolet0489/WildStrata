@@ -1,7 +1,7 @@
 export const Block = Object.freeze({
   AIR: 0, GRASS: 1, DIRT: 2, STONE: 3, SAND: 4, COPPER: 5,
   COBBLESTONE: 6, OAK_LOG: 7, OAK_PLANKS: 8, LEAVES: 9, BRICKS: 10, GLASS: 11,
-  BEDROCK: 12, WATER: 13, WORKBENCH: 14, FURNACE: 15, TORCH: 16,
+  BEDROCK: 12, WATER: 13, WORKBENCH: 14, FURNACE: 15, TORCH: 16, COAL_SEAM: 17,
 });
 
 /**
@@ -42,6 +42,8 @@ export const blocks = Object.freeze([
   define(Block.WORKBENCH, 'Workbench', 'workbenchSide', { top: 'workbenchTop', bottom: 'planks', hardness: 2.5 }),
   define(Block.FURNACE, 'Furnace', 'furnaceSide', { top: 'furnaceTop', bottom: 'cobble', hardness: 3.5, pick: true, tier: 1 }),
   define(Block.TORCH, 'Torch', 'torch', { solid: false, opacity: 'cutout', hardness: 0.05, light: 14, post: true }),
+  // A coal seam drops coal, item 269 (`Item.COAL` in items.js, which imports this module).
+  define(Block.COAL_SEAM, 'Coal seam', 'coalSeam', { hardness: 2.2, drop: 269, pick: true, tier: 1 }),
 ]);
 
 /** Whether a block stops light. Only opaque cubes do. @param {number} id */

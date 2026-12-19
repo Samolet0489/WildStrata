@@ -10,7 +10,7 @@ export const MAX_STACK = 64;
 export const Item = Object.freeze({
   HANDLE: 256, TIMBER_PICK: 257, STONE_PICK: 258, COPPER_PICK: 259,
   BERRIES: 260, RAW_HAUNCH: 261, RAW_FOWL: 262, ROAST_HAUNCH: 263, ROAST_FOWL: 264,
-  CHARCOAL: 265, COPPER_HELM: 266, COPPER_MAIL: 267, COPPER_BOOTS: 268,
+  CHARCOAL: 265, COPPER_HELM: 266, COPPER_MAIL: 267, COPPER_BOOTS: 268, COAL: 269,
 });
 
 /** The first food item. Version 3 saves can hold only items below it. */
@@ -19,6 +19,8 @@ export const FIRST_FOOD = Item.BERRIES;
 export const FIRST_COOKED = Item.ROAST_HAUNCH;
 /** The first item added with light and armor. Version 6 saves can hold only items below it. */
 export const FIRST_LIGHT = Item.CHARCOAL;
+/** The first item added with terrain v2. Version 7 saves can hold only items below it. */
+export const FIRST_ORE = Item.COAL;
 
 /** The armor slots, in the order they are stored. */
 export const ARMOR_SLOTS = /** @type {const} */ (['head', 'body', 'feet']);
@@ -59,6 +61,7 @@ const tools = [
   define(Item.COPPER_HELM, 'Copper helm', 'copperHelm', { armor: { slot: 'head', points: 2, durability: 90 } }),
   define(Item.COPPER_MAIL, 'Copper mail', 'copperMail', { armor: { slot: 'body', points: 4, durability: 130 }, plural: 'copper mail' }),
   define(Item.COPPER_BOOTS, 'Copper boots', 'copperBoots', { armor: { slot: 'feet', points: 1, durability: 80 }, plural: 'pairs of copper boots' }),
+  define(Item.COAL, 'Coal', 'coal', { plural: 'coal' }),
 ];
 
 /** Damage a strike deals with an empty hand or any item that is not a pick. */

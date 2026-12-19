@@ -67,15 +67,15 @@ test('invalid and incompatible metadata, edits and world IDs are rejected', () =
   await expect(store.create({ name: 'Valid', seed: '4' })).rejects.toThrow('Seed');
   await expect(store.load('../settings.json')).rejects.toThrow('Invalid world ID');
   await expect(store.delete('C:/Windows')).rejects.toThrow('Invalid world ID');
-  expect(() => validateSnapshot({ ...snapshot, formatVersion: 8 }, id)).toThrow('save format');
-  expect(() => validateSnapshot({ ...snapshot, terrainVersion: 2 }, id)).toThrow('terrain generator');
+  expect(() => validateSnapshot({ ...snapshot, formatVersion: 9 }, id)).toThrow('save format');
+  expect(() => validateSnapshot({ ...snapshot, terrainVersion: 3 }, id)).toThrow('terrain generator');
   expect(() => validateSnapshot({ ...snapshot, info: { ...snapshot.info, createdAt: 'yesterday' } }, id)).toThrow('metadata');
   expect(() => validateSnapshot({ ...snapshot, edits: [['0,0', [[128, 0, 1]]]] }, id)).toThrow('material edit');
   await store.save(id, snapshot);
-  await writeFile(join(base, 'worlds', id, 'world.json'), JSON.stringify({ ...snapshot, terrainVersion: 2 }));
+  await writeFile(join(base, 'worlds', id, 'world.json'), JSON.stringify({ ...snapshot, terrainVersion: 3 }));
   await expect(store.load(id)).rejects.toThrow('terrain generator');
   await expect(store.save(id, snapshot)).rejects.toThrow('terrain generator');
-  expect(JSON.parse(await readFile(join(base, 'worlds', id, 'world.json'), 'utf8')).terrainVersion).toBe(2);
+  expect(JSON.parse(await readFile(join(base, 'worlds', id, 'world.json'), 'utf8')).terrainVersion).toBe(3);
 }));
 
 test('backup recovery keeps a complete generation and ignores unfinished writes', () => withStore(async (store, base) => {

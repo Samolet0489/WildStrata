@@ -65,7 +65,7 @@ function startSession(snapshot, settings, callbacks) {
   const furnaceProgress = element('furnace-progress');
   const recipeList = element('recipes');
   const survival = snapshot.mode === 'survival';
-  const world = new World(new Terrain(snapshot.terrain), { renderDistance: settings.radius });
+  const world = new World(new Terrain(snapshot.terrain, snapshot.terrainVersion), { renderDistance: settings.radius });
   const player = new Player(world);
   let renderer = new Renderer(canvas);
   let inventory = new Inventory(snapshot.mode);
@@ -1049,7 +1049,8 @@ function startSession(snapshot, settings, callbacks) {
         'XYZ ' + x.toFixed(2) + ' / ' + y.toFixed(2) + ' / ' + z.toFixed(2) + ' · Facing ' +
           player.yaw.toFixed(2) + ' / ' + player.pitch.toFixed(2),
         'Chunk ' + chunkCoord(x) + ' / ' + chunkCoord(z) + ' · ' + world.terrain.column(Math.floor(x), Math.floor(z)).biome,
-        'Seed ' + snapshot.info.seed + ' · Radius ' + settings.radius + ' · Time ' + worldTime.toFixed(4),
+        'Seed ' + snapshot.info.seed + ' · Terrain v' + snapshot.terrainVersion + ' · Radius ' + settings.radius +
+          ' · Time ' + worldTime.toFixed(4),
         'Loaded ' + world.chunks.size + ' · Generation ' + world.pendingGeneration + ' · Mesh ' + world.dirtyMeshes.size +
           ' · Creatures ' + fauna.creatures.length + ' (' + fauna.creatures.filter(c => c.species.hostile).length + ' hostile)',
         'Light ' + (() => {

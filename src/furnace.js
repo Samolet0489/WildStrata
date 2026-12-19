@@ -37,6 +37,7 @@ export const fuels = Object.freeze(new Map([
   [Block.OAK_PLANKS, SMELT_TIME],
   [Item.HANDLE, SMELT_TIME / 4],
   [Item.CHARCOAL, SMELT_TIME * 2],
+  [Item.COAL, SMELT_TIME * 2],
 ]));
 
 /** @type {ReadonlySet<number>} */
